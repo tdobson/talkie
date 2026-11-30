@@ -1,6 +1,6 @@
 # Reviewer inboxes: design
 
-Status: draft for Tim, 2026-11-23. Nothing is built. Tim chose: Cloudflare Access email code, and the backend identifies people by it (2026-11-23).
+Status: draft for Tim, 2026-11-23, revised 2026-11-30 (see the revision at the end, which wins where they differ). Nothing is built. Tim chose: Cloudflare Access email code, and the backend identifies people by it (2026-11-23).
 
 ## What Tim asked for
 
@@ -141,3 +141,40 @@ Step 1 is about two days of work, step 2 one more.
    first time they log in).
 3. Does Done mean "pressed Done" (recommended) or "left at least one comment"?
 4. Notifications: none at first (recommended), or email from day one.
+
+## Revision, 30 November 2026
+
+Tim: Graham and Kath have far too much to review and keep losing links; queues are now urgent. A
+clickable mockup is at https://vf-queue-mockup.pages.dev (behind Access, Tim only; it uses the real
+films, so it is not in this public repo). What the live data showed: 53 films in nine days, most
+made for a named person ("for Graham", "for Jo"); one reviewer had 11 sessions under four spellings
+of his name, 5 finished; one film was on v7 when he had last finished v2; films run 3 to 17 minutes,
+so rewatching every version in full is the real cost.
+
+Changes to the design above:
+
+- **At most 3 visible at once**, with the minutes added up; the rest wait under "Coming up" and
+  move up as items are finished. Priority jumps the line.
+- **Every request carries an ask**: one line saying what is wanted ("Is this how Elliot's team
+  will want it?"). Required, from people and agents alike.
+- **Three kinds of request**: `review` (wants comments), `sign-off` (wants yes or no), `fyi`
+  (wants nothing, never counts as waiting).
+- **Just the changes**: a new version shows which chapters changed since that person last finished
+  a review, and a button plays only those. Talkie films work it out from their scenes; for MP4s
+  the agent that made the cut says which chapters it touched (`changed` on upload).
+- **Their notes come back marked**: "fixed in v4" or "still open", set by agents through a new
+  MCP tool when they act on a comment.
+- **Next after Done**, with "1 of 3 done today" and "Stop here, it'll keep".
+- **Tim's board** on the admin side: per person, what is waiting and for how long, with Nudge
+  (one line about one film, shown to Tim before it goes) and Withdraw; per film, who has seen
+  which version. The MCP gets the same view.
+- **MCP**: `upload_film` (and import) take `for`, `ask`, `kind`, `by` and `changed`.
+- An ordinary review link opened by a logged-in team member joins their queue and fills in their
+  name; external people keep plain links with no login.
+
+Decisions for Tim (suggestions in brackets): can agents add straight to team queues (yes for the
+team, the cap and the required ask stop spam; outsiders still go through Tim); how many visible
+(3); what counts as done (pressing Done); email reminders (not at first). Build order: first the
+login, queue page, asking via MCP and admin, new versions returning, Next after Done and real
+names (2 to 3 days); then just the changes, fixed or open notes, the board and nudges (2 days).
+Instrument it first (the Loki work) so there is a before and after.
