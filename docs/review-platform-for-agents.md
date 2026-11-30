@@ -40,13 +40,20 @@ behind the same Cloudflare Access as the admin API, so it takes the same service
    claude mcp add-json --scope user video-feedback '{"type":"http","url":"https://feedback.migratingdragons.com/api/admin/mcp","headersHelper":". ~/.config/video-feedback/service-token.env && printf '"'"'{\"CF-Access-Client-Id\":\"%s\",\"CF-Access-Client-Secret\":\"%s\"}'"'"' \"$CF_ACCESS_CLIENT_ID\" \"$CF_ACCESS_CLIENT_SECRET\"","timeout":960000}'
    ```
 
-   The entry holds no secret. `headersHelper` reads your token file each time Claude Code
-   connects and sends it as the two Access headers, so a new token needs no config change.
+   (In a repo the entry runs `sh .claude/mcp/video-feedback-headers.sh` instead, which does the
+   same and explains a missing token.) The entry holds no secret. `headersHelper` reads your token
+   file each time Claude Code connects and sends it as the two Access headers, so a new token needs no config change.
    `timeout` lets `wait_for_feedback` wait up to 15 minutes in one call.
 
 Another MCP client: the URL, plus the headers `CF-Access-Client-Id` and `CF-Access-Client-Secret`
-from your token file. **Not working?** `/mcp` says why. "headersHelper" failing means the token
-file is missing or unreadable; a 302 or 401 means Access refused the token (ask Tim).
+from your token file.
+
+**Not working?** "Unexpected content type: text/html" (and an "Authenticate" option that fails
+with "Dynamic Client Registration rejected") means no token reached Cloudflare, so Access answered
+with its login page. Claude Code does not show why, so run the helper by hand from the repo root:
+`sh .claude/mcp/video-feedback-headers.sh >/dev/null`. It says if the token file is missing or
+incomplete, and prints nothing if all is well; then Access refused the token itself (ask Tim). Fix
+it, then `/mcp`, `video-feedback`, Reconnect. Never use Authenticate: there is no login to do.
 
 ### The tools
 
