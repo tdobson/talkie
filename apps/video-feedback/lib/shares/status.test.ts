@@ -23,7 +23,7 @@ const statusOf = async (share: ShareRecord, opts?: { countNotes?: boolean }) =>
 
 describe('shareStatus', () => {
   it('is not opened when the person has no session yet', async () => {
-    await seedSession(film, { name: 'Ada Example' }); // the general link, not her share
+    await seedSession(film, { name: 'Bea' }); // someone else on the general link
     expect(await statusOf(ada)).toEqual({
       state: 'not-opened',
       latestVersion: 2,
@@ -52,6 +52,26 @@ describe('shareStatus', () => {
       doneAt: '2026-12-01T12:00:00.000Z',
       lastDoneVersion: 2,
     });
+  });
+
+  it('counts a review given on the general link under their name', async () => {
+    await seedSession(film, { name: 'ada example', doneAt: '2026-12-01T10:00:00.000Z' });
+    expect(await statusOf(ada)).toMatchObject({ state: 'done', lastDoneVersion: 2 });
+    await seedSession(film, { name: 'Jo', startedAt: '2026-12-01T09:00:00.000Z' });
+    expect((await statusOf(jo)).state).toBe('started');
+  });
+
+  it("takes a team member's first name alone, but not an outsider's", async () => {
+    await seedSession(film, { name: 'Ada', startedAt: '2026-12-01T09:00:00.000Z' });
+    expect((await statusOf(ada)).state).toBe('started');
+    const [joBloggs] = await addShares(film.videoId, [{ name: 'Jo Bloggs' }], 'admin');
+    await seedSession(film, { name: 'Jo' });
+    expect((await statusOf(joBloggs)).state).toBe('not-opened');
+  });
+
+  it("does not take a session from someone else's personal link", async () => {
+    await seedSession(film, { shareId: jo.shareId, name: 'Ada Example' });
+    expect((await statusOf(ada)).state).toBe('not-opened');
   });
 
   it("looks only at this share's sessions", async () => {
@@ -132,7 +152,7 @@ describe('previousNotes', () => {
     await seedNote(done, { t: 12, state: 'processing' });
     await seedNote(done, { t: 13, state: 'empty' });
     // Someone else's note on the same version is not theirs.
-    await seedNote(await seedSession(film, { version: 1, name: 'Ada Example' }), {
+    await seedNote(await seedSession(film, { version: 1, name: 'Bea' }), {
       t: 1,
       text: 'Not hers.',
     });

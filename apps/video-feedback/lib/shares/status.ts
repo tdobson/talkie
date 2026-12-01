@@ -2,6 +2,7 @@ import { buildExportModel, type ExportComment } from '@/lib/export/model';
 import { readStatus } from '@/lib/pipeline/status';
 import { listComments, listSessions, readCommentMeta } from '@/lib/storage/repo';
 import type { SessionRecord, ShareRecord, VideoRecord } from '@/lib/types';
+import { firstName, nameKey } from './names';
 
 // Where one person is with a film shared with them. Everything is about the latest version: a
 // personal link always plays it. We cannot know what changed between versions, so nothing here
@@ -68,8 +69,21 @@ export async function countNotes(videoId: string, sessionId: string): Promise<nu
   return n;
 }
 
-const mine = (video: VideoRecord, share: ShareRecord, sessions: SessionRecord[]) =>
-  sessions.filter((s) => s.shareId === share.shareId && s.videoId === video.videoId);
+/**
+ * The sessions that are this person's: started from their link under its name, and reviews given
+ * under their name without a link of their own (on the general link, often before the film was
+ * shared with them). A team member's first name alone counts too: "Ada" for "Ada Example".
+ */
+function mine(video: VideoRecord, share: ShareRecord, sessions: SessionRecord[]): SessionRecord[] {
+  const names = new Set([nameKey(share.name)]);
+  if (share.memberId !== null) names.add(nameKey(firstName(share.name)));
+  return sessions.filter(
+    (s) =>
+      s.videoId === video.videoId &&
+      (s.shareId === share.shareId ||
+        (s.shareId === undefined && names.has(nameKey(s.reviewerName))))
+  );
+}
 
 function lastDone(sessions: SessionRecord[]): number | null {
   let best: number | null = null;
@@ -89,8 +103,8 @@ function later(a: string, b: string | undefined): string {
 }
 
 /**
- * Where `share` is with the film. `sessions` are the film's sessions (listSessions); only the
- * ones started from this share's link and kept under its name count. Counting notes reads
+ * Where `share` is with the film. `sessions` are the film's sessions (listSessions); only this
+ * person's count (see `mine`). Counting notes reads
  * every comment of those sessions: pass `countNotes: false` when they are not shown.
  */
 export async function shareStatus(

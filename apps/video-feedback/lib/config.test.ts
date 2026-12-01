@@ -91,3 +91,18 @@ it('starts in production without CF_ACCESS_TEAM_AUD: /me then knows nobody', () 
   expect(c.cfAccessTeamAud).toBeNull();
   expect(c.cfAccessAud).toBe('aud');
 });
+
+it('leaves usage recording off without LOKI_URL', () => {
+  expect(loadConfig({}).lokiUrl).toBeNull();
+  expect(loadConfig({}).activityEnv).toBe('dev');
+});
+it('reads LOKI_URL and ACTIVITY_ENV, with "live" the production default', () => {
+  expect(loadConfig(prod).activityEnv).toBe('live');
+  const c = loadConfig({ LOKI_URL: 'http://127.0.0.1:3101/', ACTIVITY_ENV: 'staging' });
+  expect(c.lokiUrl).toBe('http://127.0.0.1:3101');
+  expect(c.activityEnv).toBe('staging');
+});
+it('refuses a malformed LOKI_URL or ACTIVITY_ENV', () => {
+  expect(() => loadConfig({ LOKI_URL: 'loki:3101' })).toThrow(/LOKI_URL/);
+  expect(() => loadConfig({ ACTIVITY_ENV: 'Live "x"' })).toThrow(/ACTIVITY_ENV/);
+});

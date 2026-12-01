@@ -72,8 +72,8 @@ describe('Welcome', () => {
   it('greets the person a personal link was made for, with no name to type', async () => {
     const onSubmit = vi.fn();
     render(<Welcome title="Launch film" knownName="Ada Example" personal onSubmit={onSubmit} />);
-    expect(screen.getByTestId(T.welcomeBack)).toHaveTextContent('Hi Ada Example.');
-    expect(screen.getByTestId(T.notMe)).toHaveTextContent('Not Ada Example?');
+    expect(screen.getByTestId(T.welcomeBack)).toHaveTextContent('Hi Ada.');
+    expect(screen.getByTestId(T.notMe)).toHaveTextContent('Not Ada?');
     expect(screen.queryByTestId(T.nameInput)).not.toBeInTheDocument();
     await userEvent.click(screen.getByTestId(T.startButton));
     expect(onSubmit).toHaveBeenLastCalledWith('Ada Example');

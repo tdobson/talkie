@@ -6,6 +6,7 @@ import {
   MAX_COMMENT_BYTES,
   MAX_EVENTS_BYTES,
 } from '@/lib/constants';
+import { recordActivity } from '@/lib/activity/record';
 import { config } from '@/lib/config';
 import { limits } from '@/lib/limits';
 import { mediaKindOf } from '@/lib/media-kind';
@@ -472,6 +473,13 @@ export async function startSession(
   const shareId =
     share !== null && nameKey(name) === nameKey(share.name) ? share.shareId : undefined;
   const session = await createSession(video.videoId, video.latestVersion, name, userAgent, shareId);
+  recordActivity('session_started', {
+    video_id: video.videoId,
+    session_id: session.sessionId,
+    share_id: shareId,
+    version: session.version,
+    personal_link: share !== null,
+  });
   return { sessionId: session.sessionId, version: session.version };
 }
 
@@ -493,6 +501,11 @@ export async function finishSession(token: string, sid: string): Promise<boolean
   if (found === null) return false;
   if (found.session.doneAt === null) {
     await saveSession({ ...found.session, doneAt: new Date().toISOString() });
+    recordActivity('session_done', {
+      video_id: found.video.videoId,
+      session_id: found.session.sessionId,
+      share_id: found.session.shareId,
+    });
   }
   return true;
 }
@@ -663,6 +676,16 @@ export async function completeComment(
       ...(micLost === undefined ? {} : { micLost }),
     });
     await updateStatus(ref, { ...(status ?? initialStatus()), state: 'queued' });
+    recordActivity('comment_saved', {
+      video_id: ref.videoId,
+      session_id: ref.sessionId,
+      share_id: found.session.shareId,
+      comment_id: ref.commentId,
+      general: meta.kind === 'general',
+      duration_ms: typeof rest.durationMs === 'number' ? rest.durationMs : undefined,
+      pos: typeof meta.pausedAtVideoTime === 'number' ? meta.pausedAtVideoTime : undefined,
+      mic_lost: micLost === true ? true : undefined,
+    });
     return 'queued' as const;
   });
 

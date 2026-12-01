@@ -2,6 +2,13 @@
 
 import { Transition } from '@mantine/core';
 import { type ReactNode, useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import {
+  activityPosition,
+  flushActivityNow,
+  setActivitySession,
+  startActivity,
+  trackActivity,
+} from '@/lib/activity/client';
 import { Uploader, type UploaderOptions } from '@/lib/capture/uploader';
 import { PRACTICE_CLIP, PRACTICE_CLIP_FRAME } from '@/lib/constants';
 import { initialState, reducer } from '@/lib/review/machine';
@@ -9,6 +16,7 @@ import { isTouchOnly } from '@/lib/review/device';
 import type { NextFilm, PreviousNotes, ReviewShare } from '@/lib/review/page';
 import { readProfile, saveProfile } from '@/lib/review/profile';
 import { nameKey } from '@/lib/shares/names';
+import { T } from '@/lib/testids';
 import type { MediaKind } from '@/lib/types';
 import { useSession } from './hooks/useSession';
 import { NotesBeside } from './NotesBeside';
@@ -46,6 +54,8 @@ export interface ReviewAppProps {
    * film are not in the page: they are fetched once a session is theirs (see useSession).
    */
   share?: ReviewShare;
+  /** Usage recording is on (the server has somewhere to put it). Off by default. */
+  activity?: boolean;
   /** Test seam. Defaults to the real IndexedDB-backed uploader. */
   createUploader?: (options: UploaderOptions) => ReviewUploader;
 }
@@ -96,6 +106,7 @@ export function ReviewApp({
   mediaKinds,
   posterUrls,
   share,
+  activity = false,
   createUploader,
 }: ReviewAppProps) {
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -125,9 +136,15 @@ export function ReviewApp({
   const isSharedPerson = (name: string) =>
     share !== undefined && nameKey(name) === nameKey(share.name);
 
+  const personal = share !== undefined;
+
   const createUploaderRef = useRef(createUploader);
   createUploaderRef.current = createUploader;
   const streamRef = useRef<MediaStream | null>(null);
+
+  // Usage recording for this link: before the arrival effect, so it sees the first events.
+  useEffect(() => startActivity(token, activity), [token, activity]);
+  useEffect(() => setActivitySession(state.sessionId), [state.sessionId]);
 
   // On arrival: turn phones away, send anything an earlier visit left behind, and pick up
   // the session this browser already has for this link.
@@ -143,6 +160,7 @@ export function ReviewApp({
 
     if (isTouchOnly()) {
       dispatch({ type: 'detectedMobile' });
+      trackActivity('mobile_blocked');
       setReady(true);
     } else {
       void up.resumePending().catch(() => {});
@@ -151,6 +169,7 @@ export function ReviewApp({
       void Promise.all([session.resume(), micAlreadyAllowed()]).then(([found, allowed]) => {
         setMicAllowed(allowed);
         if (cancelled) return;
+        trackActivity('page_shown', { personal, resumed: found !== null });
         if (found && found.version < latestVersion) {
           // A newer version has been imported since: never carry on reviewing the old cut
           // without knowing it.
@@ -174,7 +193,7 @@ export function ReviewApp({
       cancelled = true;
       up.dispose();
     };
-  }, [token, session, latestVersion]);
+  }, [token, session, latestVersion, personal]);
 
   // Remember the checks this browser has passed, for every film from now on.
   useEffect(() => {
@@ -187,6 +206,7 @@ export function ReviewApp({
   const practisedNowRef = useRef(false);
   useEffect(() => {
     if (state.practice !== null) practisedNowRef.current = true;
+    else if (practisedNowRef.current) trackActivity('practice_done');
   }, [state.practice]);
 
   // Microphone
@@ -207,11 +227,21 @@ export function ReviewApp({
     try {
       await requestMic();
       setNoDevice(false);
+      trackActivity('mic_result', { result: 'ok' });
       dispatch({ type: 'micGranted' });
     } catch (err) {
       // Refused, or no microphone at all: either way the reviewer cannot go on without one,
       // but what they need to do about it differs.
       const name = (err as { name?: string } | null)?.name;
+      trackActivity('mic_result', {
+        result:
+          name === 'NotAllowedError' || name === 'SecurityError'
+            ? 'denied'
+            : name === 'NotFoundError' || name === 'OverconstrainedError'
+              ? 'no_device'
+              : 'error',
+        error: name ?? 'other',
+      });
       setNoDevice(name === 'NotFoundError' || name === 'OverconstrainedError');
       // Asked again from here on, with the explanation first.
       setMicAllowed(false);
@@ -239,7 +269,10 @@ export function ReviewApp({
     if (!track) return;
     // On the mic check there is no Reconnect button to offer: without this the meter would
     // sit flat and Start watching would stay disabled with no way on.
-    const onEnded = () => dispatch({ type: onMicCheck ? 'micDenied' : 'micLost' });
+    const onEnded = () => {
+      trackActivity('mic_lost');
+      dispatch({ type: onMicCheck ? 'micDenied' : 'micLost' });
+    };
     track.addEventListener('ended', onEnded);
     return () => track.removeEventListener('ended', onEnded);
   }, [stream, onMicCheck]);
@@ -289,6 +322,7 @@ export function ReviewApp({
 
   const finish = async () => {
     const sid = state.sessionId;
+    if (state.practice === null) trackActivity('done_clicked', { pos: activityPosition() });
     if (sid !== null) await session.finish(sid);
     // A team member on their own link is offered their next film. Asked for before Thanks
     // shows, so it never changes under them.
@@ -358,7 +392,12 @@ export function ReviewApp({
             knownName={share?.name ?? state.name}
             personal={share !== undefined}
             lastWatched={share?.lastWatched}
-            onSubmit={(name) => dispatch({ type: 'submitName', name })}
+            onSubmit={(name) => {
+              trackActivity('welcome_continue', {
+                not_you: share !== undefined && !isSharedPerson(name),
+              });
+              dispatch({ type: 'submitName', name });
+            }}
           />
         </Fade>
       );
@@ -415,6 +454,7 @@ export function ReviewApp({
             startFailed={startFailed}
             onHeard={() => {
               saveProfile({ micChecked: true });
+              trackActivity('mic_heard');
               dispatch({ type: 'micHeard' });
             }}
             onStart={(practice) => void startWatching(practice)}
@@ -424,11 +464,22 @@ export function ReviewApp({
     case 'thanks':
       return (
         <Fade key="thanks">
-          <Thanks
-            name={state.name}
-            team={share?.team === true && isSharedPerson(state.name)}
-            next={nextFilm}
-          />
+          {/* Their next film is a link inside Thanks: noted here, on its way out. */}
+          <div
+            data-activity="thanks"
+            onClickCapture={(e) => {
+              if ((e.target as Element).closest?.(`[data-testid="${T.thanksNext}"]`)) {
+                trackActivity('next_clicked');
+                flushActivityNow();
+              }
+            }}
+          >
+            <Thanks
+              name={state.name}
+              team={share?.team === true && isSharedPerson(state.name)}
+              next={nextFilm}
+            />
+          </div>
         </Fade>
       );
     default:

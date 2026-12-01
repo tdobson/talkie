@@ -34,7 +34,7 @@ test('reviewer gives a moment comment and a general comment', async ({ page }) =
   await page.getByTestId(T.generalFinished).click();
   await expect(page.getByTestId(T.endScreen)).toBeVisible();
   await page.getByTestId(T.endScreen).getByTestId(T.doneButton).click();
-  await expect(page.getByTestId(T.thanks)).toContainText('Thanks, Playwright Pat.');
+  await expect(page.getByTestId(T.thanks)).toContainText('Thanks, Playwright.');
 
   // Server side.
   await expect

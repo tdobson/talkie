@@ -99,6 +99,8 @@ CF_ACCESS_AUD=<the application's AUD tag>
 CF_ACCESS_TEAM_AUD=<the team application's AUD tag>
 PUBLIC_BASE_URL=https://feedback.migratingdragons.com
 OTHER_BASE_URLS=https://video-feedback.tdobson.net
+LOKI_URL=http://127.0.0.1:3101
+ACTIVITY_ENV=live
 ```
 
 | Variable                | What it is                                                                 |
@@ -110,6 +112,8 @@ OTHER_BASE_URLS=https://video-feedback.tdobson.net
 | `CF_ACCESS_TEAM_AUD`    | Optional. Audience tag of the team's own Access application, the one in front of `/me` (section 5). Without it `/me` recognises nobody; nothing else changes. |
 | `PUBLIC_BASE_URL`       | Public address, no trailing slash. Review links are built from it, and admin POSTs from any other origin are refused. |
 | `OTHER_BASE_URLS`       | Optional. Other addresses the same app answers on, separated by commas or spaces. Admin POSTs from these are accepted too; links still use `PUBLIC_BASE_URL`. |
+| `LOKI_URL`              | Optional. The Loki that keeps the usage log, `http://127.0.0.1:3101` on geriatrix. Unset: nothing is recorded (see "Usage log" below). |
+| `ACTIVITY_ENV`          | Optional. The `env` label on usage events. Default `live` in production, `dev` elsewhere. |
 
 Optional: `WHISPER_LANGUAGE` (default `en`), and `TALKIE_CHROMIUM_PATH` to use a Chromium other
 than the one section 3 installs.
@@ -126,6 +130,32 @@ The server refuses to start in production if `GROQ_API_KEY`, `PUBLIC_BASE_URL`,
 `CF_ACCESS_TEAM_AUD` is not checked at start: leave it out and `/me` simply knows nobody.
 
 No quotes and no `export` in this file: systemd reads it as plain `KEY=value` lines.
+
+### Usage log
+
+With `LOKI_URL` set, the app pushes usage events to the Loki already running on geriatrix, as
+part of the Migrating Dragons activity log: labels `{source="activity", app="video-feedback",
+env="live"}`, the event name and ids as structured metadata, and a JSON line per event. The
+processing worker sends its own events the same way. Agents read it back with the `get_activity`
+MCP tool, which queries the same `LOKI_URL`.
+
+Recorded: the reviewer's way through a link (page shown, welcome, mic check result, practice,
+playback started, pauses and comments with their place in the film and length, playback errors,
+the last position when the tab is hidden or closed, Done, Next), sessions started and finished,
+comments saved and processed (outcome, failed step, duration), MCP tool calls (tool, duration,
+ok or error kind, and only the video, session and comment ids among the arguments), shares
+added and withdrawn, general access changes, and `/me` opened with its queue size. The device is
+only its class (phone, tablet, desktop), browser name and major version, OS name, and whether it
+was automated.
+
+Never recorded: names, emails, link tokens, transcripts, audio, comment text, IP addresses, user
+agent strings or query strings. Browser events are rebuilt on the server from a fixed list of
+event names and fields, and anything else is dropped.
+
+Recording never holds up a request: events wait in a small queue in memory and go to Loki about
+once a second. If Loki is down, a few are retried and then dropped, with one line in the journal.
+How long events are kept is Loki's own retention setting (the live Loki keeps 365 days); this app
+does not change it.
 
 ### The team: `team.json`
 

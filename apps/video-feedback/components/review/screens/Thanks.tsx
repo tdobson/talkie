@@ -3,6 +3,7 @@
 import { Anchor, Button, Stack, Text } from '@mantine/core';
 import { copy } from '@/lib/review/copy';
 import type { NextFilm } from '@/lib/review/page';
+import { firstName } from '@/lib/shares/names';
 import { T } from '@/lib/testids';
 import classes from '../review.module.css';
 import { ScreenCard } from '../ScreenCard';
@@ -25,7 +26,7 @@ export function Thanks({
   next?: NextFilm | null;
 }) {
   return (
-    <ScreenCard testId={T.thanks} heading={copy.thanks.title(name)}>
+    <ScreenCard testId={T.thanks} heading={copy.thanks.title(firstName(name))}>
       <Text className={classes.lead}>{copy.thanks.body}</Text>
       {team && next !== undefined && next !== null && (
         <Stack gap="sm" align="flex-start">

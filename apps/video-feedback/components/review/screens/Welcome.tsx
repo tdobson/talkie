@@ -3,6 +3,7 @@
 import { Button, Stack, Text, TextInput } from '@mantine/core';
 import { type FormEvent, useState } from 'react';
 import { copy } from '@/lib/review/copy';
+import { firstName } from '@/lib/shares/names';
 import { T } from '@/lib/testids';
 import classes from '../review.module.css';
 import { ScreenCard } from '../ScreenCard';
@@ -43,6 +44,8 @@ export function Welcome({
   const [name, setName] = useState('');
   const [changing, setChanging] = useState(false);
   const known = knownName.trim();
+  // A personal link greets them by first name: "Hi Ada.", not the whole name it was shared under.
+  const greet = firstName(known);
   const ask = known === '' || changing;
   const trimmed = ask ? name.trim() : known;
 
@@ -75,14 +78,14 @@ export function Welcome({
         <Stack gap="md" mt="xs">
           {!ask && (
             <Text className={classes.lead} fw={600} data-testid={T.welcomeBack}>
-              {personal ? copy.welcome.hello(known) : copy.welcome.welcomeBack(known)}{' '}
+              {personal ? copy.welcome.hello(greet) : copy.welcome.welcomeBack(known)}{' '}
               <Button
                 variant="subtle"
                 size="compact-md"
                 onClick={() => setChanging(true)}
                 data-testid={T.notMe}
               >
-                {copy.welcome.notYou(known)}
+                {copy.welcome.notYou(personal ? greet : known)}
               </Button>
             </Text>
           )}

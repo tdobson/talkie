@@ -458,7 +458,7 @@ describe('ReviewApp on a personal link', () => {
     knownBrowser('Tim');
     const user = userEvent.setup();
     renderApp({ share: ADA_SHARE });
-    expect(await screen.findByTestId(T.welcomeBack)).toHaveTextContent('Hi Ada Example.');
+    expect(await screen.findByTestId(T.welcomeBack)).toHaveTextContent('Hi Ada.');
     expect(screen.queryByTestId(T.nameInput)).toBeNull();
     await reviewToDone(user);
     expect(postedName()).toBe('Ada Example');
@@ -483,7 +483,7 @@ describe('ReviewApp on a personal link', () => {
     const user = userEvent.setup();
     renderApp({ share: ADA_SHARE });
     const thanks = await reviewToDone(user);
-    expect(thanks).toHaveTextContent('Thanks, Ada Example.');
+    expect(thanks).toHaveTextContent('Thanks, Ada.');
     expect(screen.getByTestId(T.thanksNext)).toHaveAttribute('href', NEXT.href);
     expect(screen.getByTestId(T.thanksNext)).toHaveTextContent('Next: Solar film (3 min)');
     expect(screen.getByTestId(T.thanksStopHere)).toHaveAttribute('href', '/me');
@@ -516,7 +516,7 @@ describe('ReviewApp on a personal link', () => {
     const user = userEvent.setup();
     renderApp({ share: { name: 'Jo at Example Solar', team: false } });
     const thanks = await reviewToDone(user);
-    expect(thanks).toHaveTextContent('Thanks, Jo at Example Solar.');
+    expect(thanks).toHaveTextContent('Thanks, Jo.');
     expect(thanks).toHaveTextContent(copy.thanks.body);
     expect(screen.queryByTestId(T.thanksNext)).toBeNull();
     expect(screen.queryByTestId(T.thanksQueueEmpty)).toBeNull();

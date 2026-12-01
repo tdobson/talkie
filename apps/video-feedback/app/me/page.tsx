@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { copy } from '@/lib/review/copy';
 import { MeQueue } from '@/components/me/MeQueue';
 import { NotOnTeam } from '@/components/me/NotOnTeam';
+import { recordActivity } from '@/lib/activity/record';
 import { requireMemberPage } from '@/lib/auth/member';
 import { config } from '@/lib/config';
 import { firstName } from '@/lib/shares/names';
@@ -21,6 +22,11 @@ export default async function MePage() {
   const { email, member } = await requireMemberPage();
   if (member === null) return <NotOnTeam email={email} />;
   const { waiting, done } = await queueFor(member.id, config().publicBaseUrl);
+  recordActivity('queue_opened', {
+    member_id: member.id,
+    waiting: waiting.length,
+    done: done.length,
+  });
   return (
     <MeQueue
       firstName={firstName(member.name)}

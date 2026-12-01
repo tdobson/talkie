@@ -1,5 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { recordActivity } from '@/lib/activity/record';
 import { readJson } from '@/lib/storage/json';
 import { commentDir, versionDir } from '@/lib/storage/paths';
 import { readCommentMeta } from '@/lib/storage/repo';
@@ -75,6 +76,7 @@ const NEEDS_SOUND: readonly StepName[] = ['silence', 'transcribe', 'clip'];
  * for the next run. This never throws for a step failure.
  */
 export async function processComment(ref: CommentRef, opts: ProcessOptions = {}): Promise<void> {
+  const startedMs = Date.now();
   const includeClip = opts.includeClip ?? true;
   const fromIndex = Math.max(0, STEP_ORDER.indexOf(opts.fromStep ?? 'audio'));
   const say = opts.log ?? defaultLog;
@@ -174,4 +176,14 @@ export async function processComment(ref: CommentRef, opts: ProcessOptions = {})
   const failed = STEP_ORDER.some((name) => after.steps[name] === 'failed');
   const state = stopped === 'empty' ? 'empty' : failed ? 'failed' : 'done';
   await updateStatus(ref, { state, error: state === 'failed' ? firstError : null });
+  // A usage event: ids, the outcome and the step that failed, never the error text.
+  recordActivity('comment_processed', {
+    video_id: ref.videoId,
+    session_id: ref.sessionId,
+    comment_id: ref.commentId,
+    state,
+    failed_step: STEP_ORDER.find((name) => after.steps[name] === 'failed'),
+    clip_only: clipOnly || undefined,
+    duration_ms: Date.now() - startedMs,
+  });
 }

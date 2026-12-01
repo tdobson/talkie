@@ -187,8 +187,8 @@ test('a team member opens her personal link, reviews, and is offered the next fi
 
   // The link knows who she is: no name to type.
   await page.goto(share.url);
-  await expect(page.getByTestId(T.welcomeBack)).toContainText(`Hi ${ADA.name}.`);
-  await expect(page.getByTestId(T.notMe)).toHaveText(`Not ${ADA.name}?`);
+  await expect(page.getByTestId(T.welcomeBack)).toContainText('Hi Ada.');
+  await expect(page.getByTestId(T.notMe)).toHaveText('Not Ada?');
   await expect(page.getByTestId(T.nameInput)).toHaveCount(0);
   await page.getByTestId(T.startButton).click();
   await passMicCheck(page); // and the practice run, which leaves the film playing
@@ -200,7 +200,7 @@ test('a team member opens her personal link, reviews, and is offered the next fi
   });
   await expect(page.getByTestId(T.endScreen)).toBeVisible();
   await page.getByTestId(T.endScreen).getByTestId(T.doneButton).click();
-  await expect(page.getByTestId(T.thanks)).toContainText(`Thanks, ${ADA.name}.`);
+  await expect(page.getByTestId(T.thanks)).toContainText('Thanks, Ada.');
 
   // The session counts for her share.
   await expect
@@ -231,7 +231,7 @@ test('a team member opens her personal link, reviews, and is offered the next fi
   // Where Next goes: on to her own link to the other film.
   await page.goto(`/me/next?after=${film.videoId}`);
   await expect(page).toHaveURL(nextShare.url);
-  await expect(page.getByTestId(T.welcomeBack)).toContainText(`Hi ${ADA.name}.`);
+  await expect(page.getByTestId(T.welcomeBack)).toContainText('Hi Ada.');
 
   // Without the login, /me/next gives nothing away.
   const anon = await request.get(`/me/next?after=${film.videoId}`, { maxRedirects: 0 });
@@ -255,7 +255,7 @@ test('the queue at /me lists a shared film until it is done, then under Done thi
   await expect(card).toHaveAttribute('href', share.url);
   await card.click();
   await expect(page).toHaveURL(share.url);
-  await expect(page.getByTestId(T.welcomeBack)).toContainText(`Hi ${ADA.name}.`);
+  await expect(page.getByTestId(T.welcomeBack)).toContainText('Hi Ada.');
 
   // Started under her name: still waiting, now marked as started.
   const sessionId = await startApiSession(request, tokenOf(share.url), ADA.name);
@@ -286,7 +286,7 @@ test('withdrawing a link in admin stops it working', async ({ page, request, bro
   try {
     // Jo's link works, and knows her.
     await other.page.goto(jo.url);
-    await expect(other.page.getByTestId(T.welcomeBack)).toContainText(`Hi ${JO.name}.`);
+    await expect(other.page.getByTestId(T.welcomeBack)).toContainText('Hi Jo.');
 
     const dialog = await openShareBox(page, film);
     const joRow = dialog.getByTestId(T.adminShareRow).filter({ hasText: JO.name });
@@ -343,7 +343,7 @@ test('general access "Only people it\'s shared with" turns the general link off'
 
     // Ada's own link still works.
     await other.page.goto(ada.url);
-    await expect(other.page.getByTestId(T.welcomeBack)).toContainText(`Hi ${ADA.name}.`);
+    await expect(other.page.getByTestId(T.welcomeBack)).toContainText('Hi Ada.');
 
     // And back again: the general link opens the film once more.
     const reopened = await openShareBox(page, film);

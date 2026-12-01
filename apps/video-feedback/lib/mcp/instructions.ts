@@ -25,6 +25,9 @@ Sharing (asking people to review)
 - Anyone outside the team: you get their link back and nothing is sent. Give it to Tim; never send it yourself.
 - get_video shows who it is shared with and how far each got; withdraw_share stops one link working.
 
+Usage
+- get_activity: how people use the review links (opened, mic check, practice, playback, comments, Done, where they stopped, errors by device) and how agents use these tools. mode "summary" per video, or "events". Ids and numbers only.
+
 Answers are kept small enough to arrive whole: when there is more, the answer says how to get the rest (the next offset, or get_comment for stills left out).
 
 Rules

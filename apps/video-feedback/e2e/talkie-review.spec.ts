@@ -67,7 +67,7 @@ test('reviewer comments on a Talkie film and the export maps it to a scene', asy
   await expect(page.getByTestId(T.savedToast)).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId(T.endScreen)).toBeVisible({ timeout: 15_000 });
   await page.getByTestId(T.endScreen).getByTestId(T.doneButton).click();
-  await expect(page.getByTestId(T.thanks)).toContainText(`Thanks, ${NAME}.`);
+  await expect(page.getByTestId(T.thanks)).toContainText(`Thanks, ${NAME.split(' ')[0]}.`);
   expect(elsewhere).toEqual([]);
 
   const files = await exportWhenReady(request, film.videoId);

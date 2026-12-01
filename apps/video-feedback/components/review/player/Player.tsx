@@ -2,6 +2,7 @@
 
 import { Transition } from '@mantine/core';
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { setActivityPosition, trackActivity } from '@/lib/activity/client';
 import { EventLog } from '@/lib/capture/eventLog';
 import { CommentRecorder } from '@/lib/capture/recorder';
 import type { Uploader } from '@/lib/capture/uploader';
@@ -242,6 +243,13 @@ export function Player({
   micLostRef.current = state.micLost;
   const practiceRef = useRef(state.practice);
   practiceRef.current = state.practice;
+
+  // The usage recorder reads where the film is when the tab is hidden or closed.
+  useEffect(() => {
+    if (src !== undefined) return;
+    setActivityPosition(() => adapterRef.current?.currentTime ?? null);
+    return () => setActivityPosition(null);
+  }, [src]);
   // Why a paused comment stopped on its own, set at once so two focus events in a row (blur,
   // then the tab hidden) act only once.
   const heldRef = useRef(state.held);
@@ -470,8 +478,15 @@ export function Player({
       });
     })();
     track(saving);
+    if (src === undefined) {
+      trackActivity('comment_recorded', {
+        pos: o.meta.pausedAtVideoTime ?? undefined,
+        duration_ms: durationMs,
+        general: o.kind === 'general',
+      });
+    }
     return saving;
-  }, [measure, sendChunk, track]);
+  }, [measure, sendChunk, track, src]);
 
   const closeRef = useRef(closeComment);
   closeRef.current = closeComment;
@@ -534,7 +549,13 @@ export function Player({
     playingRef.current = false;
     adapterRef.current?.pause();
     dispatch({ type: 'playFailed' });
-  }, [dispatch]);
+    if (src === undefined) {
+      trackActivity('playback_error', {
+        kind: 'play_failed',
+        pos: adapterRef.current?.currentTime,
+      });
+    }
+  }, [dispatch, src]);
 
   const play = useCallback(
     (alreadyPlaying = false) => {
@@ -554,6 +575,7 @@ export function Player({
       playingRef.current = true;
       void closeComment().catch(() => {});
       dispatch({ type: 'play' });
+      if (src === undefined) trackActivity('playback_started', { pos: adapter?.currentTime });
       if (!adapter || alreadyPlaying) return;
       adapter.play().catch((err: unknown) => {
         // AbortError only means a pause arrived first. Anything else: playback did not start,
@@ -564,7 +586,7 @@ export function Player({
         failPlayback();
       });
     },
-    [closeComment, dispatch, failPlayback, mediaKind]
+    [closeComment, dispatch, failPlayback, mediaKind, src]
   );
 
   const pause = useCallback(() => {
@@ -582,7 +604,8 @@ export function Player({
     const commentId = openComment('moment');
     dispatch({ type: 'pause', commentId });
     if (adapter) setCurrentTime(adapter.currentTime);
-  }, [dispatch, openComment]);
+    if (src === undefined) trackActivity('paused', { pos: adapter?.currentTime });
+  }, [dispatch, openComment, src]);
 
   const toggle = useCallback(() => {
     if (playingRef.current) pause();
@@ -738,6 +761,9 @@ export function Player({
   };
 
   const onVideoError = () => {
+    if (src === undefined) {
+      trackActivity('playback_error', { kind: 'media', pos: adapterRef.current?.currentTime });
+    }
     setVideoError(true);
     setBuffering(false);
     failPlayback();
@@ -752,7 +778,10 @@ export function Player({
   // A scene of a film could not be loaded. The reviewer carries on; the comment says so.
   const onSceneWarning = (sceneId: string) => {
     const pending = sceneWarningsRef.current;
-    if (!pending.includes(sceneId)) pending.push(sceneId);
+    if (!pending.includes(sceneId)) {
+      trackActivity('playback_error', { kind: 'scene', pos: adapterRef.current?.currentTime });
+      pending.push(sceneId);
+    }
     if (openRef.current) flushSceneWarnings(openRef.current);
   };
 

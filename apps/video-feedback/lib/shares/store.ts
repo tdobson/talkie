@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { recordActivity } from '@/lib/activity/record';
 import { newToken } from '@/lib/storage/ids';
 import { getVideo, readShares, saveShares, saveVideo } from '@/lib/storage/repo';
 import type { GeneralAccess, ShareRecord } from '@/lib/types';
@@ -114,6 +115,12 @@ export async function addShares(
         };
         shares.push(share);
         changed = true;
+        recordActivity('share_added', {
+          video_id: videoId,
+          share_id: share.shareId,
+          member_id: share.memberId ?? undefined,
+          team: share.memberId !== null,
+        });
       }
       result.push(share);
     }
@@ -134,6 +141,11 @@ export async function withdrawShare(videoId: string, shareId: string): Promise<b
     if (share.withdrawnAt === null) {
       share.withdrawnAt = new Date().toISOString();
       await saveShares(videoId, shares);
+      recordActivity('share_withdrawn', {
+        video_id: videoId,
+        share_id: share.shareId,
+        member_id: share.memberId ?? undefined,
+      });
     }
     return true;
   });
@@ -152,6 +164,9 @@ export async function setGeneralAccess(videoId: string, access: GeneralAccess): 
     const video = await getVideo(videoId);
     if (video === null) return false;
     await saveVideo({ ...video, generalAccess: access });
+    if ((video.generalAccess ?? 'anyone') !== access) {
+      recordActivity('general_access_changed', { video_id: videoId, access });
+    }
     return true;
   });
 }

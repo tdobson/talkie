@@ -21,6 +21,13 @@ export interface Config {
   /** Other addresses the same app answers on (OTHER_BASE_URLS), so its admin pages work there too. */
   otherBaseUrls: string[];
   isProduction: boolean;
+  /**
+   * Where usage events go (LOKI_URL), for example http://127.0.0.1:3101. Unset: nothing is
+   * recorded and get_activity says so. Querying uses the same address.
+   */
+  lokiUrl: string | null;
+  /** The env label on every usage event (ACTIVITY_ENV): "live" in production, "dev" otherwise. */
+  activityEnv: string;
 }
 
 type Env = Record<string, string | undefined>;
@@ -77,6 +84,17 @@ export function loadConfig(env: Env): Config {
     );
   }
 
+  const activityEnv = value(env, 'ACTIVITY_ENV') ?? (isProduction ? 'live' : 'dev');
+  if (!/^[a-z0-9_-]{1,32}$/.test(activityEnv)) {
+    throw new Error(
+      `ACTIVITY_ENV=${activityEnv} is not valid. Use lowercase letters, digits, - or _.`
+    );
+  }
+  const lokiUrl = value(env, 'LOKI_URL');
+  if (lokiUrl !== null && !/^https?:\/\/[^\s]+$/.test(lokiUrl)) {
+    throw new Error(`LOKI_URL=${lokiUrl} is not valid. Use an http(s) address.`);
+  }
+
   return {
     // DATA_DIR is a runtime location, not part of the build: keep it out of file tracing.
     dataDir: resolve(/* turbopackIgnore: true */ value(env, 'DATA_DIR') ?? 'data'),
@@ -94,6 +112,8 @@ export function loadConfig(env: Env): Config {
       .filter(Boolean)
       .map((u) => u.replace(/\/+$/, '')),
     isProduction,
+    lokiUrl: lokiUrl === null ? null : lokiUrl.replace(/\/+$/, ''),
+    activityEnv,
   };
 }
 

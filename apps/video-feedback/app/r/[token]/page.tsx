@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { ReviewApp } from '@/components/review/ReviewApp';
+import { config } from '@/lib/config';
 import { copy } from '@/lib/review/copy';
 import { loadReviewPage } from '@/lib/review/page';
 
@@ -35,6 +36,7 @@ export default async function ReviewPage({ params }: Props) {
       mediaKinds={page.mediaKinds}
       posterUrls={page.posterUrls}
       share={page.share}
+      activity={config().lokiUrl !== null}
     />
   );
 }
