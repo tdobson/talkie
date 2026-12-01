@@ -1,9 +1,8 @@
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { type APIRequestContext, type Browser, expect, type Page, test } from '@playwright/test';
 import type { ShareRow, SharesView } from '@/components/admin/sharing';
 import { cliImport, parseImport, uniqueCopy } from './global-setup';
-import { findSessions, giveComment, passMicCheck, state, T } from './helpers';
+import { findSessions, giveComment, passMicCheck, T } from './helpers';
+import { ADA, BEN, DEV_MEMBER_HEADER, writeTeam } from './team';
 
 // Sharing a film: personal links, the Share box, a team member's queue at /me, withdrawing a
 // link, turning the general link off, and the People board. Invented people only: the repo is
@@ -12,20 +11,8 @@ import { findSessions, giveComment, passMicCheck, state, T } from './helpers';
 // Copy buttons and Nudge write to the clipboard; the tests read it back.
 test.use({ permissions: ['microphone', 'clipboard-read', 'clipboard-write'] });
 
-const ADA = { memberId: 'ada', name: 'Ada Example', email: 'ada@example.com' };
-const BEN = { memberId: 'ben', name: 'Ben Example', email: 'ben@example.com' };
 const JO = { name: 'Jo at Example Solar' };
 const KIT = { name: 'Kit at Example Roofing' };
-
-const TEAM = {
-  members: [
-    { id: ADA.memberId, name: ADA.name, emails: [ADA.email] },
-    { id: BEN.memberId, name: BEN.name, emails: [BEN.email, 'ben@example.org'] },
-  ],
-};
-
-/** With ADMIN_AUTH=off (the e2e server), this header says who is signed in at /me. */
-const DEV_MEMBER_HEADER = 'x-dev-member-email';
 
 interface Film {
   videoId: string;
@@ -48,7 +35,7 @@ const films: Record<'shareBox' | 'review' | 'queue', Film> = {
 test.beforeAll(() => {
   // Three imports, each probed at low priority on a busy machine.
   test.setTimeout(180_000);
-  writeFileSync(join(state().dataDir, 'team.json'), JSON.stringify(TEAM, null, 2));
+  writeTeam();
   for (const film of Object.values(films)) {
     const imported = parseImport(
       cliImport(uniqueCopy('h264.mp4', 'e2e-sharing'), { title: film.title })

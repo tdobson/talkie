@@ -23,12 +23,21 @@ export function ListeningStatus({ stream, label }: { stream: MediaStream | null;
  * Shown at the top of the picture while a moment comment is recording. It lets the pointer
  * through, so pointing at the picture underneath it still works and is still recorded.
  */
-export function ListeningOverlay({ stream }: { stream: MediaStream | null }) {
+export function ListeningOverlay({
+  stream,
+  touch = false,
+}: {
+  stream: MediaStream | null;
+  /** A touch screen: how to point and zoom with fingers, and no keys to mention. */
+  touch?: boolean;
+}) {
   return (
     <div className={classes.listening} role="status" aria-live="polite" data-testid={T.listening}>
       <ListeningStatus stream={stream} label={copy.player.listening} />
       <div className={classes.help}>{copy.player.listeningHelp}</div>
-      <div className={classes.tips}>{copy.player.listeningTips}</div>
+      <div className={classes.tips}>
+        {touch ? copy.player.listeningTipsTouch : copy.player.listeningTips}
+      </div>
     </div>
   );
 }

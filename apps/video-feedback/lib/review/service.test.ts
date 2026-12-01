@@ -575,6 +575,22 @@ describe('chunks', () => {
     ]);
   });
 
+  it('keeps the touch mark on finger pointer and tap events, and only when true', async () => {
+    const sent = [
+      { ...ev, touch: true },
+      { t: 11, type: 'click', x: 0.1, y: 0.2, inside: true, vt: 3, button: 0, touch: true },
+      { ...ev, t: 12, touch: 'yes' },
+      { ...ev, t: 13, touch: false },
+    ];
+    expect((await first(blob('a'), sent as unknown as CaptureEvent[])).status).toBe(200);
+    expect(await storedEvents(0)).toEqual([
+      { ...ev, touch: true },
+      { t: 11, type: 'click', x: 0.1, y: 0.2, inside: true, vt: 3, button: 0, touch: true },
+      { ...ev, t: 12 },
+      { ...ev, t: 13 },
+    ]);
+  });
+
   it('drops events whose own fields are missing or mistyped', async () => {
     const sent = [
       { t: 1, type: 'pointer', x: 'left', y: 0.5, inside: true, vt: 1 },

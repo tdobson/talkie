@@ -143,6 +143,8 @@ export type CaptureEvent =
       inside: boolean;
       vt: number;
       zoomed?: boolean;
+      /** A finger, not a mouse or pen: absent for those. It is only known while touching. */
+      touch?: true;
     })
   | (Base & {
       type: 'click';
@@ -152,6 +154,8 @@ export type CaptureEvent =
       vt: number;
       button: number;
       zoomed?: boolean;
+      /** A tap with a finger. */
+      touch?: true;
     })
   | (Base & { type: 'seek'; from: number; to: number; via: SeekVia })
   | (Base & {

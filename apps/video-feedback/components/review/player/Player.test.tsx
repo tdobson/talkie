@@ -328,6 +328,113 @@ describe('Player', () => {
     expect(layer.style.transform).not.toContain('scale');
   });
 
+  describe('with a finger', () => {
+    const finger = (id: number, x: number, y: number) => ({
+      pointerId: id,
+      pointerType: 'touch',
+      clientX: x,
+      clientY: y,
+      button: 0,
+    });
+
+    it('a finger on the picture points from where it lands, shows a ring, and a tap is a click', async () => {
+      const { events, stage } = setup();
+      playPause();
+      playPause();
+      await settle();
+      const mark = screen.getByTestId(T.touchMark);
+
+      fireEvent.pointerDown(stage, finger(1, 200, 100));
+      expect(mark).toHaveAttribute('data-active', 'true');
+      expect(mark.style.transform).toBe('translate(200px, 100px)');
+      await act(() => vi.advanceTimersByTimeAsync(40));
+      fireEvent.pointerUp(stage, finger(1, 200, 100));
+      fireEvent.pointerLeave(stage, finger(1, 200, 100));
+      fireEvent.click(stage);
+      expect(mark).not.toHaveAttribute('data-active');
+      // A tap while paused points; it never resumes.
+      expect(screen.getByTestId(T.listening)).toBeInTheDocument();
+
+      // Held still for longer than a tap: pointing, not a click, and never a zoom.
+      fireEvent.pointerDown(stage, finger(2, 500, 250));
+      await act(() => vi.advanceTimersByTimeAsync(HOLD_TO_ZOOM_MS + 200));
+      expect(stage).not.toHaveAttribute('data-zoomed');
+      fireEvent.pointerMove(stage, finger(2, 700, 400));
+      await act(() => vi.advanceTimersByTimeAsync(40));
+      expect(mark.style.transform).toBe('translate(700px, 400px)');
+      fireEvent.pointerUp(stage, finger(2, 700, 400));
+
+      playPause();
+      await settle();
+      const all = events();
+      expect(all).toContainEqual(
+        expect.objectContaining({ type: 'pointer', x: 0.2, y: 0.2, inside: true, touch: true })
+      );
+      expect(all).toContainEqual(
+        expect.objectContaining({ type: 'pointer', x: 0.7, y: 0.8, touch: true })
+      );
+      const clicks = all.filter((e) => e.type === 'click');
+      expect(clicks).toEqual([expect.objectContaining({ x: 0.2, y: 0.2, button: 0, touch: true })]);
+    });
+
+    it('two fingers zoom around the point between them, pan together, and lifting one zooms out', async () => {
+      const { events, stage, layer } = setup();
+      playPause();
+      playPause();
+      await settle();
+
+      fireEvent.pointerDown(stage, finger(1, 200, 100));
+      fireEvent.pointerDown(stage, finger(2, 400, 300));
+      expect(layer.style.transform).toBe('scale(2.5)');
+      expect(layer.style.transformOrigin).toBe('30% 40%');
+      expect(screen.getByTestId(T.touchMark)).not.toHaveAttribute('data-active');
+
+      fireEvent.pointerMove(stage, finger(1, 400, 200));
+      fireEvent.pointerMove(stage, finger(2, 600, 400));
+      await act(() => vi.advanceTimersByTimeAsync(40));
+      expect(layer.style.transformOrigin).toBe('50% 60%');
+
+      fireEvent.pointerUp(stage, finger(2, 600, 400));
+      await settle();
+      expect(layer.style.transform).not.toContain('scale');
+      fireEvent.pointerMove(stage, finger(1, 450, 200));
+      fireEvent.pointerUp(stage, finger(1, 450, 200));
+      fireEvent.click(stage);
+
+      playPause();
+      await settle();
+      const all = events();
+      expect(all.filter((e) => e.type === 'zoom')).toEqual([
+        expect.objectContaining({ state: 'start', originX: 0.3, originY: 0.4 }),
+        expect.objectContaining({ state: 'end', originX: 0.5, originY: 0.6 }),
+      ]);
+      // A pinch is a gesture: neither finger is logged as pointing, and it is not a click.
+      expect(all.some((e) => e.type === 'click')).toBe(false);
+      expect(all.some((e) => e.type === 'pointer')).toBe(false);
+    });
+
+    it('the listening tips talk about fingers on a touch screen', async () => {
+      const usual = vi.mocked(window.matchMedia).getMockImplementation();
+      vi.mocked(window.matchMedia).mockImplementation(
+        (query: string) =>
+          ({
+            matches: query === '(pointer: coarse)',
+            media: query,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          }) as unknown as MediaQueryList
+      );
+      try {
+        setup();
+        playPause();
+        playPause();
+        expect(screen.getByTestId(T.listening)).toHaveTextContent(copy.player.listeningTipsTouch);
+      } finally {
+        if (usual) vi.mocked(window.matchMedia).mockImplementation(usual);
+      }
+    });
+  });
+
   it('arrow keys step frames while paused and log each as a seek', async () => {
     const { events, video } = setup();
     playPause();

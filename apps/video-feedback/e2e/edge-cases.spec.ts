@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { devices, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { cliImport, parseImport, uniqueCopy } from './global-setup';
 import {
   continueMic,
@@ -18,16 +18,6 @@ test('invalid token shows the friendly page with 404', async ({ page }) => {
   expect(response?.status()).toBe(404);
   await expect(page.getByTestId(T.invalidLink)).toBeVisible();
   await expect(page.getByTestId(T.welcome)).toHaveCount(0);
-});
-
-test('mobile devices get the computer notice', async ({ browser }) => {
-  const context = await browser.newContext({ ...devices['Pixel 7'] });
-  const page = await context.newPage();
-  await page.goto(state().reviewUrl);
-  await expect(page.getByTestId(T.mobileBlock)).toBeVisible();
-  await expect(page.getByTestId(T.player)).toHaveCount(0);
-  await expect(page.getByTestId(T.welcome)).toHaveCount(0);
-  await context.close();
 });
 
 test('denied microphone shows recovery steps @nomic', async ({ page }) => {

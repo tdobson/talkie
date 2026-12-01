@@ -12,7 +12,6 @@ import {
 import { Uploader, type UploaderOptions } from '@/lib/capture/uploader';
 import { PRACTICE_CLIP, PRACTICE_CLIP_FRAME } from '@/lib/constants';
 import { initialState, reducer } from '@/lib/review/machine';
-import { isTouchOnly } from '@/lib/review/device';
 import type { NextFilm, PreviousNotes, ReviewShare } from '@/lib/review/page';
 import { readProfile, saveProfile } from '@/lib/review/profile';
 import { nameKey } from '@/lib/shares/names';
@@ -25,7 +24,6 @@ import classes from './review.module.css';
 import { MicCheck } from './screens/MicCheck';
 import { MicDenied } from './screens/MicDenied';
 import { MicExplain } from './screens/MicExplain';
-import { MobileBlock } from './screens/MobileBlock';
 import { Starting } from './screens/Starting';
 import { Thanks } from './screens/Thanks';
 import { Welcome } from './screens/Welcome';
@@ -146,8 +144,8 @@ export function ReviewApp({
   useEffect(() => startActivity(token, activity), [token, activity]);
   useEffect(() => setActivitySession(state.sessionId), [state.sessionId]);
 
-  // On arrival: turn phones away, send anything an earlier visit left behind, and pick up
-  // the session this browser already has for this link.
+  // On arrival: send anything an earlier visit left behind, and pick up the session this
+  // browser already has for this link. Phones and tablets review like computers do.
   useEffect(() => {
     let cancelled = false;
     const options: UploaderOptions = {
@@ -158,37 +156,31 @@ export function ReviewApp({
     const up = createUploaderRef.current?.(options) ?? new Uploader(options);
     setUploader(up);
 
-    if (isTouchOnly()) {
-      dispatch({ type: 'detectedMobile' });
-      trackActivity('mobile_blocked');
+    void up.resumePending().catch(() => {});
+    // What this browser remembers from any earlier review: the name, and the checks done.
+    dispatch({ type: 'loadedProfile', ...readProfile() });
+    void Promise.all([session.resume(), micAlreadyAllowed()]).then(([found, allowed]) => {
+      setMicAllowed(allowed);
+      if (cancelled) return;
+      trackActivity('page_shown', { personal, resumed: found !== null });
+      if (found && found.version < latestVersion) {
+        // A newer version has been imported since: never carry on reviewing the old cut
+        // without knowing it.
+        dispatch({
+          type: 'loadedNewerVersion',
+          name: found.reviewerName,
+          previousVersion: found.version,
+        });
+      } else if (found) {
+        dispatch({
+          type: 'loadedResumable',
+          sessionId: found.sessionId,
+          version: found.version,
+          name: found.reviewerName,
+        });
+      }
       setReady(true);
-    } else {
-      void up.resumePending().catch(() => {});
-      // What this browser remembers from any earlier review: the name, and the checks done.
-      dispatch({ type: 'loadedProfile', ...readProfile() });
-      void Promise.all([session.resume(), micAlreadyAllowed()]).then(([found, allowed]) => {
-        setMicAllowed(allowed);
-        if (cancelled) return;
-        trackActivity('page_shown', { personal, resumed: found !== null });
-        if (found && found.version < latestVersion) {
-          // A newer version has been imported since: never carry on reviewing the old cut
-          // without knowing it.
-          dispatch({
-            type: 'loadedNewerVersion',
-            name: found.reviewerName,
-            previousVersion: found.version,
-          });
-        } else if (found) {
-          dispatch({
-            type: 'loadedResumable',
-            sessionId: found.sessionId,
-            version: found.version,
-            name: found.reviewerName,
-          });
-        }
-        setReady(true);
-      });
-    }
+    });
     return () => {
       cancelled = true;
       up.dispose();
@@ -375,12 +367,6 @@ export function ReviewApp({
   if (!ready || uploader === null) return <div className={classes.page} />;
 
   switch (state.screen) {
-    case 'mobile':
-      return (
-        <Fade key="mobile">
-          <MobileBlock />
-        </Fade>
-      );
     case 'welcome':
       return (
         <Fade key="welcome">

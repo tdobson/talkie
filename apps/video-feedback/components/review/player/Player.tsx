@@ -180,6 +180,8 @@ export function Player({
 }: PlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  /** Where a finger is on the picture: moved by usePointerCapture, not by rendering. */
+  const touchMarkRef = useRef<HTMLSpanElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   // The media, whichever kind it is. Everything below talks to this and never to the element.
@@ -720,6 +722,7 @@ export function Player({
     getZoom: () => zoomRef.current,
     push,
     measure,
+    touchMarkRef,
   });
 
   // Media events, from the adapter
@@ -1009,13 +1012,19 @@ export function Player({
           onClick={onStageClick}
         >
           <CaptionPlate adapter={film} rect={pictureRect} on={captionsOn} />
+          <span
+            ref={touchMarkRef}
+            className={classes.touchMark}
+            aria-hidden="true"
+            data-testid={T.touchMark}
+          />
           {listening &&
             (stopped ? (
               <CommentStopped />
             ) : state.micLost ? (
               <MicLost {...mic} />
             ) : (
-              <ListeningOverlay stream={stream} />
+              <ListeningOverlay stream={stream} touch={isTouch()} />
             ))}
           {state.practice === 'intro' && state.screen === 'player' && (
             <PracticeIntro ready={duration > 0} onStart={() => play()} />

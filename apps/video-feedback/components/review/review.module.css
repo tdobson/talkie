@@ -123,3 +123,36 @@
   height: auto;
   padding: 0.75rem 0.25rem;
 }
+
+/*
+ * A phone or a tablet held upright: no width to spare beside the film, so the notes go under
+ * it, short and scrolling, and fold to one button across the bottom.
+ */
+@media (max-width: 48em) and (orientation: portrait) {
+  .withNotes {
+    flex-direction: column;
+  }
+
+  .withNotes > :first-child {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+
+  .notesBeside {
+    width: auto;
+    max-width: none;
+    max-height: 30dvh;
+    border-left: none;
+    border-top: 1px solid var(--mantine-color-gray-3);
+  }
+
+  .notesBeside[data-open='false'] {
+    padding: 0.25rem 0.5rem;
+  }
+
+  .notesBesideShow {
+    writing-mode: horizontal-tb;
+    width: 100%;
+  }
+}

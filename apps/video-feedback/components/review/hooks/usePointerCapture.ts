@@ -2,6 +2,7 @@
 
 import { type RefObject, useEffect, useRef } from 'react';
 import { type DistributiveOmit, pointerToFrame } from '@/lib/capture/eventLog';
+import { isTouchInput, TouchPoints } from '@/lib/capture/touch';
 import { HOLD_TO_ZOOM_MS } from '@/lib/constants';
 import type { CaptureEvent, PlayerInfo, ZoomState } from '@/lib/types';
 import type { MediaAdapter } from '../media/adapter';
@@ -18,6 +19,12 @@ export interface PointerCaptureOptions {
   push: (event: CaptureEventInput) => void;
   /** Called on resize and fullscreen change, before the layout event is pushed. */
   measure: () => PlayerInfo;
+  /**
+   * A mark that shows where a finger is, inside the stage. A finger hides what it points at
+   * and leaves no cursor behind, so the reviewer sees this instead. Moved here directly, not
+   * through React state, so a finger moving does not re-render the player.
+   */
+  touchMarkRef?: RefObject<HTMLElement | null>;
 }
 
 /** True for pointer events that start on something inside the stage that is not the picture. */
@@ -38,6 +45,10 @@ export function pictureSize(adapter: MediaAdapter | null): {
  * Turns what the reviewer does over the picture into capture events: pointer positions (one
  * per animation frame, only when it moved), clicks (a press shorter than the zoom hold),
  * tab and window visibility, and layout changes.
+ *
+ * A finger is a pointer too (see lib/capture/touch.ts): the first finger down is logged like a
+ * mouse, from the moment it touches, with `touch: true`; a short tap is a click; a press that
+ * had a second finger in it is a zoom, so neither finger is logged and it is never a click.
  */
 export function usePointerCapture(options: PointerCaptureOptions): void {
   const latest = useRef(options);
@@ -50,7 +61,21 @@ export function usePointerCapture(options: PointerCaptureOptions): void {
 
     let pending: { x: number; y: number } | null = null;
     let raf = 0;
-    let down: { at: number; x: number; y: number; button: number } | null = null;
+    let down: { at: number; x: number; y: number; button: number; touch: boolean } | null = null;
+    let pendingTouch = false;
+    const touches = new TouchPoints();
+
+    const showMark = (clientX: number, clientY: number) => {
+      const mark = latest.current.touchMarkRef?.current;
+      if (!mark) return;
+      const box = stage.getBoundingClientRect();
+      mark.style.transform = `translate(${clientX - box.left}px, ${clientY - box.top}px)`;
+      mark.dataset.active = 'true';
+    };
+    const hideMark = () => {
+      const mark = latest.current.touchMarkRef?.current;
+      if (mark) delete mark.dataset.active;
+    };
 
     const locate = (clientX: number, clientY: number) => {
       const o = latest.current;
@@ -71,21 +96,61 @@ export function usePointerCapture(options: PointerCaptureOptions): void {
       if (!pending) return;
       const { x, y } = pending;
       pending = null;
-      latest.current.push({ type: 'pointer', ...locate(x, y) });
+      latest.current.push({
+        type: 'pointer',
+        ...locate(x, y),
+        ...(pendingTouch ? { touch: true as const } : {}),
+      });
+    };
+
+    const queue = (clientX: number, clientY: number, touch: boolean) => {
+      pending = { x: clientX, y: clientY };
+      pendingTouch = touch;
+      if (!raf) raf = requestAnimationFrame(flush);
     };
 
     const onMove = (e: PointerEvent) => {
+      if (isTouchInput(e)) {
+        // Only the one finger that points, and not while two are zooming.
+        if (!touches.move(e) || touches.multi || !touches.isPrimary(e.pointerId)) return;
+        showMark(e.clientX, e.clientY);
+        queue(e.clientX, e.clientY, true);
+        return;
+      }
       if (isOffPicture(e.target)) return;
-      pending = { x: e.clientX, y: e.clientY };
-      if (!raf) raf = requestAnimationFrame(flush);
+      queue(e.clientX, e.clientY, false);
     };
 
     const onDown = (e: PointerEvent) => {
       if (isOffPicture(e.target)) return;
-      down = { at: performance.now(), x: e.clientX, y: e.clientY, button: e.button };
+      if (isTouchInput(e)) {
+        touches.down(e);
+        if (touches.multi) {
+          // A second finger: a zoom, not a tap, and not a place pointed at. The first finger's
+          // landing, if it has not been logged yet, was the start of the pinch.
+          down = null;
+          if (pendingTouch) pending = null;
+          hideMark();
+          return;
+        }
+        // No hover on a touch screen: where the finger lands is the first place it points.
+        showMark(e.clientX, e.clientY);
+        queue(e.clientX, e.clientY, true);
+      }
+      down = {
+        at: performance.now(),
+        x: e.clientX,
+        y: e.clientY,
+        button: e.button,
+        touch: isTouchInput(e),
+      };
     };
 
-    const onUp = () => {
+    const onUp = (e: PointerEvent) => {
+      if (isTouchInput(e)) {
+        touches.up(e.pointerId);
+        if (touches.count === 0) hideMark();
+      }
       const press = down;
       down = null;
       if (!press || performance.now() - press.at >= HOLD_TO_ZOOM_MS) return;
@@ -93,10 +158,16 @@ export function usePointerCapture(options: PointerCaptureOptions): void {
         type: 'click',
         ...locate(press.x, press.y),
         button: press.button,
+        ...(press.touch ? { touch: true as const } : {}),
       });
     };
 
-    const onCancel = () => {
+    const onCancel = (e: PointerEvent) => {
+      // A finger lifting also leaves the stage, just after pointerup.
+      if (isTouchInput(e)) {
+        touches.up(e.pointerId);
+        if (touches.count === 0) hideMark();
+      }
       down = null;
     };
 

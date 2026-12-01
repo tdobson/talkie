@@ -1,6 +1,6 @@
 export const T = {
-  mobileBlock: 'mobile-block',
-  mobileCopyLink: 'mobile-copy-link',
+  phoneHint: 'phone-hint',
+  touchMark: 'touch-mark',
   welcome: 'welcome',
   nameInput: 'name-input',
   welcomeBack: 'welcome-back',
@@ -93,7 +93,7 @@ export const T = {
   meNotOnTeam: 'me-not-on-team',
   meSummary: 'me-summary',
   meStart: 'me-start',
-  meNeedsComputer: 'me-needs-computer',
+  mePhoneHint: 'me-phone-hint',
   meItem: 'me-item',
   meItemTitle: 'me-item-title',
   meItemStatus: 'me-item-status',

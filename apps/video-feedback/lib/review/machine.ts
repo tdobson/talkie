@@ -1,15 +1,7 @@
 import type { ZoomState } from '@/lib/types';
 
 export type Screen =
-  | 'mobile'
-  | 'welcome'
-  | 'micExplain'
-  | 'micCheck'
-  | 'micDenied'
-  | 'player'
-  | 'end'
-  | 'general'
-  | 'thanks';
+  'welcome' | 'micExplain' | 'micCheck' | 'micDenied' | 'player' | 'end' | 'general' | 'thanks';
 
 /**
  * The practice run a browser gets once, before its first real review, on a short practice clip
@@ -57,7 +49,6 @@ export interface ReviewState {
 export type HeldReason = 'silence' | 'cap' | 'focus';
 
 export type ReviewAction =
-  | { type: 'detectedMobile' }
   /** What this browser remembers from earlier reviews, of any film. */
   | { type: 'loadedProfile'; name: string; micChecked: boolean; practised: boolean }
   | { type: 'loadedResumable'; sessionId: string; version: number; name: string }
@@ -129,9 +120,6 @@ export const initialState: ReviewState = {
  */
 export function reducer(s: ReviewState, a: ReviewAction): ReviewState {
   switch (a.type) {
-    case 'detectedMobile':
-      return { ...initialState, screen: 'mobile' };
-
     case 'loadedProfile':
       if (s.screen !== 'welcome') return s;
       return { ...s, name: a.name, micChecked: a.micChecked, practised: a.practised };

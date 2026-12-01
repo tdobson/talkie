@@ -5,7 +5,10 @@ export const copy = {
     para1:
       "Any time you see something that's not right, just pause it and explain it to me as if I'm sat right next to you.",
     para2:
-      "Point at things with your mouse. I can't see your finger, but I can see the pointer. The more specific you are about which bit you'd change, the better.",
+      "Point at things as you talk, with the mouse or a finger on the picture. I can see where you point. The more specific you are about which bit you'd change, the better.",
+    /** On a phone: it works, but a bigger screen is easier. */
+    phoneHint:
+      'This works on a phone, but a tablet or computer is easier. Turning your phone sideways helps.',
     nameLabel: 'Your name',
     namePlaceholder: 'e.g. Sarah',
     start: 'Start',
@@ -73,6 +76,8 @@ export const copy = {
     listening: 'Listening',
     listeningHelp: "Point and explain. Press play when you're done.",
     listeningTips: 'Hold the mouse down to zoom in. Use ← → to step through frames.',
+    /** The same tips on a touch screen. */
+    listeningTipsTouch: 'Touch the picture to point. Two fingers zoom in.',
     saving: 'Saving...',
     saved: 'Saved',
     trouble: "Having trouble saving. Keep this tab open and we'll keep trying.",
@@ -106,7 +111,7 @@ export const copy = {
     banner: 'Practice clip, not your film: nothing you say here is saved.',
     introTitle: 'First, a quick practice',
     intro1:
-      'When you want to say something about the film, pause it and talk. Point at the picture with your mouse as you go.',
+      'When you want to say something about the film, pause it and talk. Point at the picture as you go, with the mouse or your finger.',
     intro2:
       "Let's try it once, on a short practice clip, not your film. Press Start practice, then pause whenever you like and say anything. Nothing here is saved, and as soon as you speak your film starts.",
     start: 'Start practice',
@@ -166,15 +171,8 @@ export const copy = {
     doneThisWeek: (count: number) => `Done this week (${count})`,
     notOnTeam: (email: string) =>
       `You're signed in as ${email}, which isn't on the team list. If you were sent a link to a film, open that instead.`,
-    /** On a phone or tablet: reviews need a mouse to point with. */
-    needsComputer:
-      'Reviews need a laptop or desktop, because you point at the film with a mouse while you talk. Open this page there to start.',
-  },
-  mobile: {
-    title: 'Best on a computer',
-    body: 'This review works by pointing with a mouse while you talk, so please open this link on a laptop or desktop.',
-    copy: 'Copy link',
-    copied: 'Copied',
+    /** On a phone: it works, but a bigger screen is easier. */
+    phoneHint: 'You can review on this phone, but a tablet or computer is easier.',
   },
   invalid: {
     title: "This link isn't valid",

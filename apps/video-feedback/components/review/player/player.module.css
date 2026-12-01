@@ -7,6 +7,8 @@
   background: #0b0b0f;
   color: var(--mantine-color-gray-1);
   overflow: hidden;
+  /* No double-tap zoom on the buttons, so a quick second tap on Pause is a second tap. */
+  touch-action: manipulation;
 }
 
 .stage {
@@ -17,7 +19,9 @@
   background: #0b0b0f;
   user-select: none;
   -webkit-user-select: none;
+  /* A finger on the picture points: it never scrolls or zooms the page, or opens a menu. */
   touch-action: none;
+  -webkit-touch-callout: none;
   cursor: default;
 }
 
@@ -416,4 +420,108 @@
   text-align: center;
   pointer-events: none;
   z-index: 3;
+}
+
+/*
+ * Where a finger is on the picture. A finger covers what it points at and leaves no cursor, so
+ * a ring shows round it, big enough to see past the fingertip. Moved by a transform set in
+ * usePointerCapture. After the finger lifts it fades slowly, so the reviewer sees where they
+ * last pointed, which is where the recording says they pointed.
+ */
+.touchMark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3.5rem;
+  height: 3.5rem;
+  margin: -1.75rem 0 0 -1.75rem;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  box-shadow:
+    0 0 0 2px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 2px rgba(0, 0, 0, 0.55);
+  background: rgba(255, 80, 80, 0.18);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.2s ease-out;
+  z-index: 2;
+}
+
+.touchMark[data-active='true'] {
+  opacity: 1;
+  transition: none;
+}
+
+/* Touch screens: the hardware buttons set the volume (iPhone and iPad ignore a page's). */
+@media (hover: none) and (pointer: coarse) {
+  .volume {
+    display: none;
+  }
+
+  /* Big enough for a thumb. */
+  .footRow :is(button, a) {
+    min-height: 2.75rem;
+  }
+}
+
+/*
+ * A phone held upright, or any narrow window: the scroll bar gets a row of its own above the
+ * buttons, and Give feedback goes (Pause does the same thing, right beside it).
+ */
+@media (max-width: 40em) {
+  .controlRow {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem 0.25rem;
+  }
+
+  .scroll {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  .giveFeedback {
+    display: none;
+  }
+
+  .footRow {
+    min-height: 0;
+    padding: 0.25rem 0.75rem 0.5rem;
+  }
+
+  .hint {
+    font-size: 0.85rem;
+  }
+
+  .listening {
+    max-width: calc(100% - 1.5rem);
+    padding: 0.45rem 0.75rem 0.5rem;
+  }
+
+  .listeningMeter {
+    width: 6rem;
+  }
+}
+
+/* A phone on its side: little height, so the controls take as little of it as they can. */
+@media (max-height: 30em) {
+  .controlRow {
+    padding-top: 0.25rem;
+  }
+
+  .footRow {
+    min-height: 0;
+    padding-top: 0;
+    padding-bottom: 0.25rem;
+    /* The hint is gone: Done stays on the right, under the thumb. */
+    justify-content: flex-end;
+  }
+
+  .hint {
+    display: none;
+  }
+
+  .tips {
+    display: none;
+  }
 }

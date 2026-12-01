@@ -1,9 +1,9 @@
 'use client';
 
 import { Accordion, Alert, Anchor, Button, Card, Group, Stack, Text, Title } from '@mantine/core';
-import { IconCircleCheck, IconDeviceLaptop } from '@tabler/icons-react';
+import { IconCircleCheck, IconDeviceDesktop } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
-import { isTouchOnly } from '@/lib/review/device';
+import { isPhone } from '@/lib/review/device';
 import type { QueueItem } from '@/lib/shares/queue';
 import { T } from '@/lib/testids';
 import { copy } from '@/lib/review/copy';
@@ -23,10 +23,10 @@ export interface MeQueueProps {
 /** A team member's queue: what to watch next, what comes after, and what they finished. */
 export function MeQueue({ firstName, visible, comingUp, done }: MeQueueProps) {
   const first = visible[0];
-  // A review needs a mouse to point with, and turns phones away. On one, say so here rather
-  // than send them to a page that will. Known only in the browser, after the first render.
-  const [touchOnly, setTouchOnly] = useState(false);
-  useEffect(() => setTouchOnly(isTouchOnly()), []);
+  // Any device can review. On a phone, a gentle word that a bigger screen is easier. Known
+  // only in the browser, after the first render.
+  const [phone, setPhone] = useState(false);
+  useEffect(() => setPhone(isPhone()), []);
   return (
     <main className={classes.page}>
       <Stack gap="lg" className={classes.column} data-testid={T.meQueue}>
@@ -41,20 +41,21 @@ export function MeQueue({ firstName, visible, comingUp, done }: MeQueueProps) {
           </Text>
         </Stack>
 
-        {first !== undefined &&
-          (touchOnly ? (
-            <Alert
-              color="blue"
-              icon={<IconDeviceLaptop size={20} aria-hidden />}
-              data-testid={T.meNeedsComputer}
-            >
-              {copy.queue.needsComputer}
-            </Alert>
-          ) : (
-            <Button component="a" href={first.url} size="lg" fullWidth data-testid={T.meStart}>
-              {copy.queue.start}
-            </Button>
-          ))}
+        {first !== undefined && (
+          <Button component="a" href={first.url} size="lg" fullWidth data-testid={T.meStart}>
+            {copy.queue.start}
+          </Button>
+        )}
+        {first !== undefined && phone && (
+          <Alert
+            color="gray"
+            variant="light"
+            icon={<IconDeviceDesktop size={20} aria-hidden />}
+            data-testid={T.mePhoneHint}
+          >
+            {copy.queue.phoneHint}
+          </Alert>
+        )}
 
         {visible.length > 0 && (
           <Stack component="ol" gap="sm" className={classes.list}>

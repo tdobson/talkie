@@ -1,7 +1,8 @@
 'use client';
 
 import { Button, Stack, Text, TextInput } from '@mantine/core';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
+import { isPhone } from '@/lib/review/device';
 import { copy } from '@/lib/review/copy';
 import { firstName } from '@/lib/shares/names';
 import { T } from '@/lib/testids';
@@ -43,6 +44,9 @@ export function Welcome({
 }: WelcomeProps) {
   const [name, setName] = useState('');
   const [changing, setChanging] = useState(false);
+  // Known only in the browser, after the first render.
+  const [phone, setPhone] = useState(false);
+  useEffect(() => setPhone(isPhone()), []);
   const known = knownName.trim();
   // A personal link greets them by first name: "Hi Ada.", not the whole name it was shared under.
   const greet = firstName(known);
@@ -68,6 +72,11 @@ export function Welcome({
       </Text>
       <Text className={classes.lead}>{copy.welcome.para1}</Text>
       <Text className={classes.lead}>{copy.welcome.para2}</Text>
+      {phone && (
+        <Text c="gray.7" size="sm" data-testid={T.phoneHint}>
+          {copy.welcome.phoneHint}
+        </Text>
+      )}
       {/* Not theirs to see once someone else has said who they are. */}
       {lastWatched !== undefined && !changing && (
         <Text className={classes.lead} data-testid={T.welcomeLastWatched}>

@@ -77,7 +77,9 @@ describe('MeQueue', () => {
     expect(screen.queryByTestId(T.meComingUp)).not.toBeInTheDocument();
   });
 
-  it('on a phone says reviews need a computer, in place of Start', async () => {
+  const spies: { mockRestore: () => void }[] = [];
+
+  it('on a phone offers Start, with a hint that a bigger screen is easier', async () => {
     const usual = vi.mocked(window.matchMedia).getMockImplementation();
     vi.mocked(window.matchMedia).mockImplementation(
       (query: string) =>
@@ -89,14 +91,38 @@ describe('MeQueue', () => {
         }) as unknown as MediaQueryList
     );
     try {
+      spies.push(vi.spyOn(window.screen, 'width', 'get').mockReturnValue(412));
+      spies.push(vi.spyOn(window.screen, 'height', 'get').mockReturnValue(915));
       render(<MeQueue firstName="Ada" visible={[item()]} comingUp={[]} done={[]} />);
-      expect(await screen.findByTestId(T.meNeedsComputer)).toHaveTextContent(
-        copy.queue.needsComputer
-      );
-      expect(screen.queryByTestId(T.meStart)).not.toBeInTheDocument();
-      // The list is still there, to see what is waiting.
+      expect(await screen.findByTestId(T.mePhoneHint)).toHaveTextContent(copy.queue.phoneHint);
+      expect(screen.getByTestId(T.meStart)).toHaveAttribute('href', item().url);
       expect(screen.getByTestId(T.meItem)).toHaveTextContent('Roof film');
     } finally {
+      for (const spy of spies.splice(0)) spy.mockRestore();
+      if (usual) vi.mocked(window.matchMedia).mockImplementation(usual);
+    }
+  });
+
+  it('on a tablet offers Start, with no hint', async () => {
+    const usual = vi.mocked(window.matchMedia).getMockImplementation();
+    vi.mocked(window.matchMedia).mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(pointer: coarse)',
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+    try {
+      spies.push(vi.spyOn(window.screen, 'width', 'get').mockReturnValue(820));
+      spies.push(vi.spyOn(window.screen, 'height', 'get').mockReturnValue(1180));
+      render(<MeQueue firstName="Ada" visible={[item()]} comingUp={[]} done={[]} />);
+      expect(screen.getByTestId(T.meStart)).toHaveAttribute('href', item().url);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(screen.queryByTestId(T.mePhoneHint)).not.toBeInTheDocument();
+    } finally {
+      for (const spy of spies.splice(0)) spy.mockRestore();
       if (usual) vi.mocked(window.matchMedia).mockImplementation(usual);
     }
   });
@@ -104,6 +130,6 @@ describe('MeQueue', () => {
   it('on a computer offers Start', () => {
     render(<MeQueue firstName="Ada" visible={[item()]} comingUp={[]} done={[]} />);
     expect(screen.getByTestId(T.meStart)).toHaveAttribute('href', item().url);
-    expect(screen.queryByTestId(T.meNeedsComputer)).not.toBeInTheDocument();
+    expect(screen.queryByTestId(T.mePhoneHint)).not.toBeInTheDocument();
   });
 });

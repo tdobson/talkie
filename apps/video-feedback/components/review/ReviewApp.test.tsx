@@ -297,12 +297,11 @@ describe('ReviewApp', () => {
     expect(uploader.resumePending).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the computer notice on a phone, and never the player', async () => {
+  it('welcomes a phone or tablet like any other device', async () => {
     setMatchMedia(['(pointer: coarse)']);
     renderApp();
-    expect(await screen.findByTestId(T.mobileBlock)).toBeInTheDocument();
-    expect(screen.queryByTestId(T.welcome)).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await screen.findByTestId(T.welcome)).toBeInTheDocument();
+    expect(uploader.resumePending).toHaveBeenCalledTimes(1);
   });
 
   it('lets a touch laptop with a mouse through', async () => {

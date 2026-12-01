@@ -234,13 +234,14 @@ function parseEvent(e: unknown): CaptureEvent | null {
   switch (e.type) {
     case 'pointer':
     case 'click': {
-      const { x, y, inside, vt, button, zoomed } = e;
+      const { x, y, inside, vt, button, zoomed, touch } = e;
       if (!isFiniteNumber(x) || !isFiniteNumber(y) || !isFiniteNumber(vt)) return null;
       if (typeof inside !== 'boolean') return null;
       const zoom = typeof zoomed === 'boolean' ? { zoomed } : {};
-      if (e.type === 'pointer') return { t, type: 'pointer', x, y, inside, vt, ...zoom };
+      const finger = touch === true ? { touch: true as const } : {};
+      if (e.type === 'pointer') return { t, type: 'pointer', x, y, inside, vt, ...zoom, ...finger };
       if (!isFiniteNumber(button)) return null;
-      return { t, type: 'click', x, y, inside, vt, button, ...zoom };
+      return { t, type: 'click', x, y, inside, vt, button, ...zoom, ...finger };
     }
     case 'seek': {
       const { from, to, via } = e;

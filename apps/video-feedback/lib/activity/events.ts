@@ -30,8 +30,6 @@ export const PLAYBACK_ERRORS = ['media', 'play_failed', 'scene'] as const;
 export const BROWSER_EVENTS: Record<string, Record<string, FieldRule>> = {
   /** The review page has loaded on this link. */
   page_shown: { personal: { kind: 'bool' }, resumed: { kind: 'bool' } },
-  /** Phones and tablets are turned away. */
-  mobile_blocked: {},
   /** Pressed on from the welcome screen. not_you: they typed a name of their own on a personal link. */
   welcome_continue: { not_you: { kind: 'bool' } },
   mic_result: {

@@ -57,15 +57,6 @@ describe('review machine', () => {
     expect(reducer(s, { type: 'loadedNewerVersion', name: 'X', previousVersion: 1 })).toBe(s);
   });
 
-  it('a phone shows the mobile screen and stays there', () => {
-    const s = reducer(initialState, { type: 'detectedMobile' });
-    expect(s.screen).toBe('mobile');
-    expect(reducer(s, { type: 'submitName', name: 'Sarah' }).screen).toBe('mobile');
-    expect(
-      reducer(s, { type: 'loadedResumable', sessionId: 'sid', version: 1, name: 'Sarah' }).screen
-    ).toBe('mobile');
-  });
-
   it('a denied microphone can be retried', () => {
     let s = reducer(
       { ...initialState, screen: 'micExplain', name: 'Sarah' },

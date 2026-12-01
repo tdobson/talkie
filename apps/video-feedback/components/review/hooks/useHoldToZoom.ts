@@ -2,6 +2,7 @@
 
 import { type RefObject, useEffect, useRef } from 'react';
 import { pointerToFrame } from '@/lib/capture/eventLog';
+import { isTouchInput, TouchPoints } from '@/lib/capture/touch';
 import { HOLD_TO_ZOOM_MS, ZOOM_SCALE } from '@/lib/constants';
 import type { ZoomState } from '@/lib/types';
 import type { MediaAdapter } from '../media/adapter';
@@ -25,6 +26,10 @@ const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
  * Press and hold on the picture for HOLD_TO_ZOOM_MS to zoom in around the pointer. While held
  * the zoom origin follows the pointer; letting go, or leaving the picture area, zooms back out.
  * The origin is the pointer's position on the unzoomed picture, 0..1 on each axis.
+ *
+ * On a touch screen a finger held still is pointing, so holding never zooms there. Two fingers
+ * on the picture zoom instead, around the point between them, which pans as they move; lifting
+ * either one zooms back out. The zoom is the same fixed step, logged the same way.
  */
 export function useHoldToZoom(options: HoldToZoomOptions): void {
   const latest = useRef(options);
@@ -71,7 +76,27 @@ export function useHoldToZoom(options: HoldToZoomOptions): void {
       latest.current.onEnd(was);
     };
 
+    const touches = new TouchPoints();
+
+    const onTouchDown = (e: PointerEvent) => {
+      touches.down(e);
+      const centre = touches.pinchCentre();
+      if (!centre || zoom) return;
+      last = centre;
+      zoom = { scale: ZOOM_SCALE, ...originAt(centre.x, centre.y) };
+      latest.current.onStart(zoom);
+    };
+
+    const onTouchEnd = (e: PointerEvent) => {
+      touches.up(e.pointerId);
+      if (touches.count < 2) end();
+    };
+
     const onDown = (e: PointerEvent) => {
+      if (isTouchInput(e)) {
+        if (!isOffPicture(e.target)) onTouchDown(e);
+        return;
+      }
       if (e.button !== 0 || isOffPicture(e.target)) return;
       last = { x: e.clientX, y: e.clientY };
       cancelTimer();
@@ -85,25 +110,38 @@ export function useHoldToZoom(options: HoldToZoomOptions): void {
     // Not throttled: the pan must be logged before the pointer position that follows it,
     // which usePointerCapture sends on the next animation frame.
     const onMove = (e: PointerEvent) => {
-      last = { x: e.clientX, y: e.clientY };
+      if (isTouchInput(e)) {
+        if (!touches.move(e)) return;
+        const centre = touches.pinchCentre();
+        if (!centre) return;
+        last = centre;
+      } else {
+        last = { x: e.clientX, y: e.clientY };
+      }
       pan();
+    };
+
+    const onRelease = (e: PointerEvent) => {
+      if (isTouchInput(e)) onTouchEnd(e);
+      else end();
     };
 
     stage.addEventListener('pointerdown', onDown);
     stage.addEventListener('pointermove', onMove);
-    stage.addEventListener('pointerup', end);
-    stage.addEventListener('pointercancel', end);
-    stage.addEventListener('pointerleave', end);
+    stage.addEventListener('pointerup', onRelease);
+    stage.addEventListener('pointercancel', onRelease);
+    stage.addEventListener('pointerleave', onRelease);
     // A release outside the window never reaches the stage.
     window.addEventListener('blur', end);
 
     return () => {
       stage.removeEventListener('pointerdown', onDown);
       stage.removeEventListener('pointermove', onMove);
-      stage.removeEventListener('pointerup', end);
-      stage.removeEventListener('pointercancel', end);
-      stage.removeEventListener('pointerleave', end);
+      stage.removeEventListener('pointerup', onRelease);
+      stage.removeEventListener('pointercancel', onRelease);
+      stage.removeEventListener('pointerleave', onRelease);
       window.removeEventListener('blur', end);
+      touches.clear();
       end();
     };
   }, [stageRef, enabled]);
