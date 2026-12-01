@@ -1,6 +1,6 @@
 # Reviewer inboxes: design
 
-Status: draft for Tim, 2026-11-23, revised 2026-11-30 (see the revision at the end, which wins where they differ). Nothing is built. Tim chose: Cloudflare Access email code, and the backend identifies people by it (2026-11-23).
+Status: draft for Tim, 2026-11-23, revised 2026-11-30 and 2026-12-01 (see the revisions at the end; the latest wins where they differ). Nothing is built. Tim chose: Cloudflare Access email code, and the backend identifies people by it (2026-11-23).
 
 ## What Tim asked for
 
@@ -178,3 +178,60 @@ team, the cap and the required ask stop spam; outsiders still go through Tim); h
 login, queue page, asking via MCP and admin, new versions returning, Next after Done and real
 names (2 to 3 days); then just the changes, fixed or open notes, the board and nudges (2 days).
 Instrument it first (the Loki work) so there is a before and after.
+
+## Revision, 1 December 2026: sharing
+
+Tim's answers and changes after the mockup (the mockup is now a local file only; the Cloudflare
+Pages copy was taken down).
+
+**Dropped: "just the changes" and "fixed or still open".** We cannot know what changed between two
+cuts, so the app does not claim to. A new version says "you last watched v2, this is v7" and puts
+that person's own notes from the version they last finished beside the film. No `changed` field,
+no note-status tool.
+
+**Decided:** agents add straight to team queues (anyone outside goes through Tim); 3 visible at
+once; Done means pressing Done, even with no notes; no emails; instrument it first (Loki) so
+there is a before and after.
+
+**The idea that joins it up: sharing a film with someone gives them a personal link.**
+
+- **A Share box on each film in admin**, shaped like Google's. "Add people": typing a name offers
+  the team first (Tim, Graham, Kath, Laura, Edward, kept as name plus email in the app's settings);
+  anything else ("Jo at BR Solar") adds an outside person by name. Then the kind (review, sign off,
+  FYI), the one-line ask (required) and an optional date. Below: "People with access", one row per
+  person with their status ("in queue, not opened", "opened yesterday, 2 notes", "Done") and a
+  "Copy <name>'s link" button; and "General access": "Anyone with the link" (today's link, name
+  box and all) or "Only the people above" (the general link stops working; personal links keep
+  working).
+- **Personal links**: `/r/<film token>/<person slug plus a secret>`. Opening one plays the film as
+  that person: no name box, no login, the ask shown above the film. A "Not Graham?" link turns it
+  back into the general link, so a forwarded link need not put words in someone's mouth. A
+  personal link follows the film: when a newer version is shared, the same link plays it.
+- **The queue is the team's personal links, kept in one place.** The root of
+  feedback.migratingdragons.com gets a Cloudflare Access login (email code; `/r/*`, `/api/r/*`,
+  `/api/upload/*` and static assets stay outside it). A logged-in member sees everything shared
+  with their email that they have not pressed Done on, 3 at a time. "Start" opens the same page
+  as their personal link, so Done in either place ticks it off in both. A logged-in member who
+  opens the general link is recognised too (the Access cookie is sent on every path of the host;
+  verify it against the team Access app's audience), so the name box is skipped.
+- **Nothing is emailed.** Team members find it in their queue; for outside people Tim copies the
+  link and sends it however he likes. On Tim's board, Nudge copies one line plus the person's link
+  to the clipboard for Messenger; Withdraw removes it from the queue and turns that link off.
+- **Tim's board** lists outside people too (their links are personal, so "Jo opened it yesterday,
+  2 notes" and "never opened" are known), plus the per-film "who has seen which version" table.
+
+**MCP:** `share_video({video, with, kind, ask, by?})` does exactly what the Share box does, and
+`upload_film` takes the same thing as `share`. `with` takes team names ("graham") or an outside
+description ("Jo at BR Solar"). The answer lists each person, whether they went into a queue, and
+their link; for outside people it says plainly "link ready, NOT sent: Tim sends outside links".
+`get_video` gains a "Shared with" list with each person's status; `wait_for_feedback` also reports
+"Graham pressed Done (2 notes)". Sharing carries to new versions: everyone a film was shared with
+gets the next version without being asked again.
+
+**Still open for Tim:** (A) is a personal link enough to say "this is Graham" (suggest yes, with
+"Not Graham?" and the link recorded against each comment); (B) do personal links follow the film
+to its newest version (suggest yes).
+
+**Build order:** first (2 to 3 days) the team list, Share box, personal links, the root login,
+the queue page, Next after Done, MCP `share`; then (1 to 2 days) the board with Nudge and Withdraw,
+the per-film version table, and new versions coming back on their own.
