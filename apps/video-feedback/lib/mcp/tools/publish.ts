@@ -28,6 +28,7 @@ import {
   type UploadRecord,
   uploadLimits,
 } from '../uploads';
+import { MAX_SHARE_WITH, resolveSharees, SHARE_WITH_ITEMS, type Sharee } from './share';
 
 // Tools that put films up and change videos: upload_film (with get_upload to follow it),
 // list_inbox and import_from_inbox for files already on the server, rename_video and
@@ -170,6 +171,23 @@ function checkFilename(args: Record<string, unknown>, path: string): string {
   return filename;
 }
 
+const SHARE_WITH_ON_UPLOAD: PropSchema = {
+  type: 'array',
+  items: SHARE_WITH_ITEMS,
+  maxItems: MAX_SHARE_WITH,
+  description: `Optional: who to share the film with once it is in, as share_video takes them (team members by id, name, first name or email; anyone else named as they should be greeted, "Jo at Example Solar"). Team members see it in their queue; for anyone outside the team you get their link, for Tim. A new version of a film already shared needs none: links always play the latest version.`,
+};
+
+/** "Ada Example (team, in their queue), Jo at Example Solar (outside the team: ...)" for the answer. */
+function sharingPlan(sharees: Sharee[]): string {
+  const each = sharees.map((s) =>
+    s.team
+      ? `${s.name} (team: in their queue)`
+      : `${s.name} (outside the team: you get the link to give Tim)`
+  );
+  return `Once the film is in, it is shared with ${each.join(', ')}. Nothing is sent to anyone. The links come in "shares" in the JSON (and from get_upload).`;
+}
+
 function createdBy(ctx: ToolContext): string | null {
   if (ctx.identity === null) return null;
   return ctx.identity.email ?? 'service token';
@@ -178,7 +196,7 @@ function createdBy(ctx: ToolContext): string | null {
 const uploadFilm: Tool = {
   name: 'upload_film',
   title: 'Upload a film',
-  description: `Puts a film from your machine up for review, as a new video or as the next version of one. Returns one shell command (sh, bash or zsh; needs curl and dd) that sends the file in parts and imports it; run it exactly as given. It prints JSON with the videoId and the review link. ${RUN_IN_BACKGROUND} ${LINK_LIFE} ${UPLOAD_TAKES}`,
+  description: `Puts a film from your machine up for review, as a new video or as the next version of one. Returns one shell command (sh, bash or zsh; needs curl and dd) that sends the file in parts and imports it; run it exactly as given. It prints JSON with the videoId and the review link. share_with shares it with people once it is in, as share_video does. ${RUN_IN_BACKGROUND} ${LINK_LIFE} ${UPLOAD_TAKES}`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -197,6 +215,7 @@ const uploadFilm: Tool = {
         description: 'Name for the file on the server. Default: the name in path.',
         maxLength: 200,
       },
+      share_with: SHARE_WITH_ON_UPLOAD,
     },
     required: ['path', 'mode'],
     additionalProperties: false,
@@ -216,9 +235,14 @@ const uploadFilm: Tool = {
     }
     const filename = checkFilename(args, path);
     const target = await checkTarget(args);
+    // Worked out now, so a name that fits nobody is said before the film is sent.
+    const sharees = Array.isArray(args.share_with)
+      ? await resolveSharees(args.share_with as string[])
+      : [];
     const { record, token } = await createUpload({
       filename,
       ...target,
+      ...(sharees.length > 0 ? { shareWith: sharees.map((s) => s.person) } : {}),
       createdBy: createdBy(ctx),
     });
     const command = uploadCommand(path, `${ctx.baseUrl}/api/upload/${token}`);
@@ -235,13 +259,14 @@ const uploadFilm: Tool = {
           command,
           '```',
           '',
-          `It sends the file in parts of ${(PART_BLOCK_BYTES * PART_BLOCKS) / 1024 / 1024} MiB (each retried if the network drops), then the server joins them and imports the film. It prints a line per part on stderr, then JSON on stdout: {"ok": true, "videoId", "version", "reviewUrl", "next"} when it worked, or {"ok": false, "reason"} saying what to fix. If a part is refused it prints the server's reason on stderr and stops with exit status 1, before the JSON. If it says the film is still importing, call get_upload with uploadId "${record.uploadId}".`,
+          `It sends the file in parts of ${(PART_BLOCK_BYTES * PART_BLOCKS) / 1024 / 1024} MiB (each retried if the network drops), then the server joins them and imports the film. It prints a line per part on stderr, then JSON on stdout: {"ok": true, "videoId", "version", "reviewUrl", ${sharees.length > 0 ? '"shares", ' : ''}"next"} when it worked, or {"ok": false, "reason"} saying what to fix. If a part is refused it prints the server's reason on stderr and stops with exit status 1, before the JSON. If it says the film is still importing, call get_upload with uploadId "${record.uploadId}".`,
           '',
           RUN_IN_BACKGROUND,
           '',
           `uploadId: ${record.uploadId}`,
           `Expires: ${record.expiresAt} unless a part arrives first. ${LINK_LIFE} After that, call upload_film again.`,
           `Limits: at most ${UPLOAD_MAX_GIB} GiB; .mp4, .m4v or .mov (H.264, yuv420p) or .lottie.`,
+          ...(sharees.length > 0 ? [sharingPlan(sharees)] : []),
           'Give the review link to Tim, not to reviewers.',
         ].join('\n')
       )
@@ -258,7 +283,7 @@ function uploadView(record: UploadRecord) {
     receiving:
       'Parts are arriving. The command finishes by itself; if it stopped part way, run the same command again: it skips the parts already sent.',
     importing: 'The film is being imported. Call get_upload again in a minute.',
-    done: nextAfterImport(record.result?.videoId ?? ''),
+    done: nextAfterImport(record.result?.videoId ?? '', record.result),
     failed: failedNext(record),
     expired: 'The link has expired. Call upload_film again for a new command.',
   };
@@ -269,6 +294,7 @@ function uploadView(record: UploadRecord) {
     mode: record.mode,
     ...(record.title !== undefined ? { title: record.title } : {}),
     ...(record.videoId !== undefined ? { videoId: record.videoId } : {}),
+    ...(record.shareWith !== undefined && !record.result ? { shareWith: record.shareWith } : {}),
     receivedBytes: record.receivedBytes,
     createdAt: record.createdAt,
     expiresAt: record.expiresAt,
@@ -283,7 +309,7 @@ const getUploadTool: Tool = {
   name: 'get_upload',
   title: 'Check an upload',
   description:
-    'How an upload_film upload is going: state (waiting, receiving, importing, done, failed or expired), bytes received, and once done the videoId, version and review link, or the reason it failed and what to do. Use it when the upload command said the film is still importing, or stopped.',
+    'How an upload_film upload is going: state (waiting, receiving, importing, done, failed or expired), bytes received, and once done the videoId, version and review link (and the personal links of anyone it was shared with), or the reason it failed and what to do. Use it when the upload command said the film is still importing, or stopped.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -359,12 +385,14 @@ const importFromInboxTool: Tool = {
       );
     }
     const video = await getVideo(result.videoId);
+    const peopleOnly = video?.generalAccess === 'people';
     return ok(
       jsonContent({
         videoId: result.videoId,
         version: result.version,
         ...(video ? { reviewUrl: reviewUrlOf(video, ctx.baseUrl) } : {}),
-        next: nextAfterImport(result.videoId),
+        ...(peopleOnly ? { generalAccess: 'people' } : {}),
+        next: nextAfterImport(result.videoId, peopleOnly ? { generalAccess: 'people' } : {}),
       })
     );
   },

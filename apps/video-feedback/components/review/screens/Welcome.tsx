@@ -18,10 +18,28 @@ interface WelcomeProps {
   posterUrl?: string;
   /** The name this browser remembers. With one, Start needs no typing; "Not you?" changes it. */
   knownName?: string;
+  /**
+   * `knownName` is the name a personal link was made for, not one this browser remembers: they
+   * are greeted with a hello, as they may never have been here before.
+   */
+  personal?: boolean;
+  /**
+   * On a personal link back on a newer version: the last version they finished. Their notes on
+   * it are beside the film once they start.
+   */
+  lastWatched?: number;
   onSubmit: (name: string) => void;
 }
 
-export function Welcome({ title, version = 1, posterUrl, knownName = '', onSubmit }: WelcomeProps) {
+export function Welcome({
+  title,
+  version = 1,
+  posterUrl,
+  knownName = '',
+  personal = false,
+  lastWatched,
+  onSubmit,
+}: WelcomeProps) {
   const [name, setName] = useState('');
   const [changing, setChanging] = useState(false);
   const known = knownName.trim();
@@ -47,11 +65,17 @@ export function Welcome({ title, version = 1, posterUrl, knownName = '', onSubmi
       </Text>
       <Text className={classes.lead}>{copy.welcome.para1}</Text>
       <Text className={classes.lead}>{copy.welcome.para2}</Text>
+      {/* Not theirs to see once someone else has said who they are. */}
+      {lastWatched !== undefined && !changing && (
+        <Text className={classes.lead} data-testid={T.welcomeLastWatched}>
+          {copy.welcome.lastWatched(lastWatched, version)}
+        </Text>
+      )}
       <form onSubmit={submit}>
         <Stack gap="md" mt="xs">
           {!ask && (
             <Text className={classes.lead} fw={600} data-testid={T.welcomeBack}>
-              {copy.welcome.welcomeBack(known)}{' '}
+              {personal ? copy.welcome.hello(known) : copy.welcome.welcomeBack(known)}{' '}
               <Button
                 variant="subtle"
                 size="compact-md"

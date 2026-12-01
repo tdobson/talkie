@@ -1,5 +1,7 @@
 import { createVideo, saveVideo } from '@/lib/storage/repo';
 import { copy } from '@/lib/review/copy';
+import { addShares } from '@/lib/shares/store';
+import { seedTeam } from '@/lib/shares/testutil';
 import type { VideoRecord } from '@/lib/types';
 import { withTmpData } from '@/test/helpers/tmpData';
 
@@ -51,5 +53,25 @@ describe('review page /r/[token]', () => {
     const el = (await ReviewPage(params(video.token))) as { props: Record<string, unknown> };
     expect(el.props).toMatchObject({ token: video.token, title: 'Launch film', latestVersion: 1 });
     expect(typeof el.props.frameDuration).toBe('number');
+  });
+
+  it('opens a personal link and tells the app whose it is', async () => {
+    await seedTeam();
+    const [mine] = await addShares(video.videoId, [{ memberId: 'ada' }], 'admin');
+    const meta = await generateMetadata(params(mine.token));
+    expect(meta.title).toBe(copy.pageTitle('Launch film'));
+    const el = (await ReviewPage(params(mine.token))) as { props: Record<string, unknown> };
+    expect(el.props).toMatchObject({
+      token: mine.token,
+      title: 'Launch film',
+      share: { name: 'Ada Example', team: true },
+    });
+    expect(el.props.previousNotes).toBeUndefined();
+    expect(el.props.next).toBeUndefined();
+  });
+
+  it('gives the general link no share', async () => {
+    const el = (await ReviewPage(params(video.token))) as { props: Record<string, unknown> };
+    expect(el.props.share).toBeUndefined();
   });
 });

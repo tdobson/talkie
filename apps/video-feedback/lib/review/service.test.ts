@@ -7,6 +7,7 @@ import {
   MAX_EVENTS_BYTES,
 } from '@/lib/constants';
 import { setCommentCompleteHandler } from '@/lib/pipeline/enqueue';
+import { addShares, setGeneralAccess, withdrawShare } from '@/lib/shares/store';
 import { commentDir } from '@/lib/storage/paths';
 import { createVideo, getSession, readCommentMeta, saveVideo } from '@/lib/storage/repo';
 import type {
@@ -16,10 +17,12 @@ import type {
   CommentStatus,
   CompleteBody,
   PlayerInfo,
+  ShareRecord,
   VideoRecord,
 } from '@/lib/types';
 import { withTmpData } from '@/test/helpers/tmpData';
 import { limits } from '@/lib/limits';
+import { resolveMediaVersion } from './media-route';
 import { resetRateLimits } from './ratelimit';
 import {
   completeComment,
@@ -238,6 +241,89 @@ describe('tokens and sessions', () => {
     expect(await finishSession(token, sid)).toBe(true);
     expect((await getSession(video.videoId, sid))?.doneAt).toBe(firstDone);
     expect(await finishSession('nope', sid)).toBe(false);
+  });
+});
+
+describe('personal links', () => {
+  let share: ShareRecord;
+  beforeEach(async () => {
+    [share] = await addShares(video.videoId, [{ name: 'Ada Example' }], 'admin');
+  });
+
+  const start = (t: string, reviewerName: string) =>
+    startSession(t, { reviewerName, userAgent: 'ua' });
+
+  /** Runs every reviewer call on one session through `t` and says which of them worked. */
+  async function everyRoute(t: string, sessionId: string, commentId: string) {
+    const sessionUrl = new Request(`http://x/api/r/${t}/video?version=2`);
+    return {
+      resolve: (await resolveToken(t)) !== null,
+      media: (await resolveMediaVersion(sessionUrl, t)) !== null,
+      start: (await start(t, 'Someone')) !== null,
+      read: (await readSession(t, sessionId)) !== null,
+      chunk:
+        (await receiveChunk(t, sessionId, commentId, 0, { audio: blob('a'), events: [], meta }))
+          .status === 200,
+      complete: (await completeComment(t, sessionId, commentId, complete)).status === 200,
+      done: await finishSession(t, sessionId),
+    };
+  }
+  const all = (ok: boolean) => ({
+    resolve: ok,
+    media: ok,
+    start: ok,
+    read: ok,
+    chunk: ok,
+    complete: ok,
+    done: ok,
+  });
+
+  it('opens the same film as the general link', async () => {
+    expect((await resolveToken(share.token))?.videoId).toBe(video.videoId);
+  });
+
+  it('works on every reviewer route', async () => {
+    expect(await everyRoute(share.token, sid, cid)).toEqual(all(true));
+    expect(await readSession(token, sid)).toMatchObject({ done: true });
+  });
+
+  it("counts a session as the share's when the reviewer keeps its name, in any case", async () => {
+    const kept = await start(share.token, ' ada  EXAMPLE ');
+    const stored = await getSession(video.videoId, kept?.sessionId ?? '');
+    expect(stored?.shareId).toBe(share.shareId);
+    expect(stored?.reviewerName).toBe('ada EXAMPLE');
+    expect(kept).toEqual({ sessionId: expect.any(String), version: 2 });
+  });
+
+  it('does not count it when someone else types their own name ("Not you?")', async () => {
+    const other = await start(share.token, 'Bob Sample');
+    const stored = await getSession(video.videoId, other?.sessionId ?? '');
+    expect(stored?.reviewerName).toBe('Bob Sample');
+    expect(stored).not.toHaveProperty('shareId');
+  });
+
+  it("never counts a session from the general link as anyone's share", async () => {
+    const plain = await start(token, 'Ada Example');
+    expect(await getSession(video.videoId, plain?.sessionId ?? '')).not.toHaveProperty('shareId');
+  });
+
+  it('stops every route once the share is withdrawn, and leaves the general link alone', async () => {
+    await withdrawShare(video.videoId, share.shareId);
+    expect(await everyRoute(share.token, sid, cid)).toEqual(all(false));
+    expect(await resolveToken(token)).not.toBeNull();
+  });
+
+  it('with general access "people", stops the general link on every route', async () => {
+    await setGeneralAccess(video.videoId, 'people');
+    expect(await everyRoute(token, sid, cid)).toEqual(all(false));
+    // Nothing was written through the refused link.
+    expect(await readCommentMeta(ref)).toBeNull();
+    expect((await getSession(video.videoId, sid))?.doneAt).toBeNull();
+  });
+
+  it('with general access "people", keeps personal links working on every route', async () => {
+    await setGeneralAccess(video.videoId, 'people');
+    expect(await everyRoute(share.token, sid, cid)).toEqual(all(true));
   });
 });
 

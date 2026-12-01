@@ -15,6 +15,7 @@ export default async function AdminVideosPage() {
   await requireAdminPage();
   const videos = await summariseVideos(config().publicBaseUrl);
   const processing = pipelineLine(await readPipelineStatus());
+  const generalOff = videos.filter((v) => v.generalAccess === 'people').map((v) => v.videoId);
   return (
     <Stack>
       <Title order={2}>Videos</Title>
@@ -25,7 +26,7 @@ export default async function AdminVideosPage() {
       >
         {processing.text}
       </Alert>
-      <VideoTable videos={videos} inboxPath={inboxDir()} />
+      <VideoTable videos={videos} inboxPath={inboxDir()} generalOff={generalOff} />
     </Stack>
   );
 }

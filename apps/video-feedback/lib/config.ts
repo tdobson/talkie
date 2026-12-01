@@ -10,6 +10,11 @@ export interface Config {
   whisperLanguage: string;
   cfAccessTeamDomain: string | null;
   cfAccessAud: string | null;
+  /**
+   * Audience tag of the team's own Access application, the one in front of /me (CF_ACCESS_TEAM_AUD).
+   * A separate application from /admin, so it has its own tag. Unset: /me recognises nobody.
+   */
+  cfAccessTeamAud: string | null;
   adminAuth: AdminAuthMode;
   transcriber: TranscriberMode;
   publicBaseUrl: string;
@@ -40,6 +45,8 @@ export function loadConfig(env: Env): Config {
   const transcriber = oneOf(env, 'TRANSCRIBER', ['groq', 'fake'] as const, 'groq');
   const cfAccessTeamDomain = value(env, 'CF_ACCESS_TEAM_DOMAIN');
   const cfAccessAud = value(env, 'CF_ACCESS_AUD');
+  // Not required, even in production: without it /me simply has no members.
+  const cfAccessTeamAud = value(env, 'CF_ACCESS_TEAM_AUD');
 
   // E2E_TEST_MODE=1 is the one escape hatch: Playwright runs the production (standalone) server.
   if (isProduction && adminAuth === 'off' && value(env, 'E2E_TEST_MODE') !== '1') {
@@ -78,6 +85,7 @@ export function loadConfig(env: Env): Config {
     whisperLanguage: value(env, 'WHISPER_LANGUAGE') ?? 'en',
     cfAccessTeamDomain,
     cfAccessAud,
+    cfAccessTeamAud,
     adminAuth,
     transcriber,
     publicBaseUrl: (publicBaseUrl ?? 'http://localhost:3000').replace(/\/+$/, ''),

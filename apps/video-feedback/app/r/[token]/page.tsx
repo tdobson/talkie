@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { cache } from 'react';
 import { ReviewApp } from '@/components/review/ReviewApp';
 import { copy } from '@/lib/review/copy';
 import { loadReviewPage } from '@/lib/review/page';
@@ -11,15 +12,18 @@ export const dynamic = 'force-dynamic';
 
 const robots = { index: false, follow: false };
 
+// Once per request: the title and the page share one lookup.
+const load = cache(loadReviewPage);
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { token } = await params;
-  const page = await loadReviewPage(token);
+  const page = await load(token);
   return { title: page ? copy.pageTitle(page.title) : copy.invalid.title, robots };
 }
 
 export default async function ReviewPage({ params }: Props) {
   const { token } = await params;
-  const page = await loadReviewPage(token);
+  const page = await load(token);
   if (page === null) notFound();
   return (
     <ReviewApp
@@ -30,6 +34,7 @@ export default async function ReviewPage({ params }: Props) {
       frameDurations={page.frameDurations}
       mediaKinds={page.mediaKinds}
       posterUrls={page.posterUrls}
+      share={page.share}
     />
   );
 }

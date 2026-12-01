@@ -5,6 +5,8 @@ import { promisify } from 'node:util';
 import { fx } from '@/lib/media/testutil';
 import { readStatus, updateStatus } from '@/lib/pipeline/status';
 import { seedComment, seedVideo } from '@/lib/pipeline/testutil';
+import { listShares, setGeneralAccess } from '@/lib/shares/store';
+import { BOB, seedTeam } from '@/lib/shares/testutil';
 import { inboxDir } from '@/lib/storage/paths';
 import { getVideo } from '@/lib/storage/repo';
 import { withTmpData } from '@/test/helpers/tmpData';
@@ -296,6 +298,129 @@ describe('get_upload', () => {
   });
 });
 
+describe('upload_film share_with', () => {
+  /** Makes an upload, sends the film and finishes it, as the command would. */
+  async function upload(args: Record<string, unknown>, fixture = 'h264.mp4') {
+    const r = await call('upload_film', { path: '/f/film.mp4', ...args });
+    expect(r.isError).toBeUndefined();
+    const token = /api\/upload\/([a-z0-9]{16}\.[\w-]{43})/.exec(textOf(r))?.[1] ?? '';
+    const { readFile } = await import('node:fs/promises');
+    const film = await readFile(fx(fixture));
+    await handlePart(token, '0', new Request('http://x/', { method: 'PUT', body: film }));
+    const finished = await handleFinish(token, String(film.length));
+    return { text: textOf(r), uploadId: token.split('.')[0], finished };
+  }
+
+  it('shares the film once it is in, and gives back the links', async () => {
+    await seedTeam();
+    const { text, uploadId, finished } = await upload({
+      mode: 'new',
+      title: 'Roof',
+      share_with: ['ada@example.com', 'Jo at Example Solar'],
+    });
+    expect(text).toContain(
+      'Once the film is in, it is shared with Ada Example (team: in their queue), Jo at Example Solar (outside the team: you get the link to give Tim). Nothing is sent to anyone.'
+    );
+    expect(text).toContain('"reviewUrl", "shares", "next"');
+
+    const body = await finished.json();
+    expect(body).toMatchObject({ ok: true, state: 'done' });
+    const shares = await listShares(body.videoId);
+    expect(shares).toEqual([
+      expect.objectContaining({ name: 'Ada Example', memberId: 'ada', createdBy: 'agent' }),
+      expect.objectContaining({ name: 'Jo at Example Solar', memberId: null, createdBy: 'agent' }),
+    ]);
+    const links = [
+      { name: 'Ada Example', team: true, link: expect.stringMatching(`/r/${shares[0].token}$`) },
+      {
+        name: 'Jo at Example Solar',
+        team: false,
+        link: expect.stringMatching(`/r/${shares[1].token}$`),
+      },
+    ];
+    expect(body.shares).toEqual(links);
+    expect(body.next).toContain('The team members in "shares" see it in their queue');
+    expect(body.next).toContain('Give Tim the links of the people outside the team in "shares"');
+
+    const view = jsonOf(await call('get_upload', { uploadId }));
+    expect(view).toMatchObject({ state: 'done', result: { shares: links } });
+    expect(view.shareWith).toBeUndefined();
+    expect(view.next).toContain('never send them yourself');
+  });
+
+  it('checks who it is for before anything is sent', async () => {
+    await seedTeam();
+    await expectRefused(
+      'upload_film',
+      { path: '/f/film.mp4', mode: 'new', title: 'Roof', share_with: ['jo@elsewhere.example'] },
+      /not the email of anyone on the team/
+    );
+    const { readdir } = await import('node:fs/promises');
+    expect(await readdir(uploadsDir()).catch(() => [])).toEqual([]);
+
+    const r = await call('upload_film', {
+      path: '/f/film.mp4',
+      mode: 'new',
+      title: 'Roof',
+      share_with: ['bob', 'Bob Sample'],
+    });
+    const uploadId = /uploadId: ([a-z0-9]{16})/.exec(textOf(r))?.[1] ?? '';
+    expect(await getUpload(uploadId)).toMatchObject({ shareWith: [{ memberId: 'bob' }] });
+    expect(jsonOf(await call('get_upload', { uploadId })).shareWith).toEqual([{ memberId: 'bob' }]);
+  });
+
+  it('keeps the film when sharing fails, and says how to share it', async () => {
+    await seedTeam();
+    const r = await call('upload_film', {
+      path: '/f/film.mp4',
+      mode: 'new',
+      title: 'Roof',
+      share_with: ['bob'],
+    });
+    const token = /api\/upload\/([a-z0-9]{16}\.[\w-]{43})/.exec(textOf(r))?.[1] ?? '';
+    // Bob leaves the team while the film is on its way.
+    await seedTeam([]);
+    const { readFile } = await import('node:fs/promises');
+    const film = await readFile(fx('h264.mp4'));
+    await handlePart(token, '0', new Request('http://x/', { method: 'PUT', body: film }));
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let body: Record<string, string>;
+    try {
+      body = await (await handleFinish(token, String(film.length))).json();
+    } finally {
+      quiet.mockRestore();
+    }
+    expect(body).toMatchObject({
+      ok: true,
+      state: 'done',
+      shareError: expect.stringMatching(/^The film is in, but sharing it failed: .*"bob"/),
+    });
+    expect(body.next).toContain(`Call share_video with video "${body.videoId}" to share it.`);
+    expect(await getVideo(body.videoId)).not.toBeNull();
+  });
+
+  it('says to share by hand when the import is refused and the film waits in the inbox', async () => {
+    await seedTeam([BOB]);
+    const { uploadId } = await upload(
+      { mode: 'new', title: 'Roof', share_with: ['Bob'] },
+      'mpeg4.mp4'
+    );
+    const view = jsonOf(await call('get_upload', { uploadId }));
+    expect(view.state).toBe('failed');
+    expect(view.next).toContain('import_from_inbox does not share it');
+  });
+
+  it('says the review link does not open a film only shared people can open', async () => {
+    const { videoId } = await seedVideo();
+    await setGeneralAccess(videoId, 'people');
+    const second = await upload({ mode: 'version', videoId });
+    const body = await second.finished.json();
+    expect(body).toMatchObject({ ok: true, version: 2, generalAccess: 'people' });
+    expect(body.next).toMatch(/^General access to this film is only people it's shared with/);
+    expect(body.next).not.toContain('Give the review link to Tim');
+  });
+});
+
 describe('list_inbox and import_from_inbox', () => {
   it('lists the inbox and imports from it, with the review link and what to do next', async () => {
     expect(textOf(await call('list_inbox', {}))).toBe('The inbox is empty.');
@@ -321,6 +446,23 @@ describe('list_inbox and import_from_inbox', () => {
       videoId: out.videoId,
     });
     expect(jsonOf(v2)).toMatchObject({ videoId: out.videoId, version: 2 });
+    expect(jsonOf(v2).generalAccess).toBeUndefined();
+  });
+
+  it('says when the review link does not open the film: only people it is shared with', async () => {
+    const video = await seedVideo();
+    await setGeneralAccess(video.videoId, 'people');
+    await mkdir(inboxDir(), { recursive: true });
+    await copyFile(fx('h264.mp4'), join(inboxDir(), 'v2.mp4'));
+    const v2 = jsonOf(
+      await call('import_from_inbox', {
+        filename: 'v2.mp4',
+        mode: 'version',
+        videoId: video.videoId,
+      })
+    );
+    expect(v2).toMatchObject({ version: 2, generalAccess: 'people' });
+    expect(v2.next).toMatch(/review link does not open it: their personal links do/);
   });
 
   it('passes on the reason when the import is refused', async () => {

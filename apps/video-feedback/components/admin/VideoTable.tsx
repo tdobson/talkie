@@ -32,9 +32,12 @@ function totals(video: AdminVideoSummary): Totals {
 export function VideoTable({
   videos,
   inboxPath,
+  generalOff = [],
 }: {
   videos: AdminVideoSummary[];
   inboxPath: string;
+  /** Films whose general link is off: only personal links open them. */
+  generalOff?: string[];
 }) {
   if (videos.length === 0) {
     return (
@@ -89,11 +92,19 @@ export function VideoTable({
                 <Table.Td>{formatWhen(t.lastActivity)}</Table.Td>
                 <Table.Td>
                   <Group gap="xs" wrap="nowrap">
-                    <Text size="sm" c="dimmed" truncate maw={260}>
-                      {video.reviewUrl}
-                    </Text>
-                    <CopyLinkButton url={video.reviewUrl} />
-                    <OpenLinkButton url={video.reviewUrl} />
+                    {generalOff.includes(video.videoId) ? (
+                      <Badge color="gray" variant="light" data-testid={T.adminGeneralOff}>
+                        Personal links only
+                      </Badge>
+                    ) : (
+                      <>
+                        <Text size="sm" c="dimmed" truncate maw={260}>
+                          {video.reviewUrl}
+                        </Text>
+                        <CopyLinkButton url={video.reviewUrl} />
+                        <OpenLinkButton url={video.reviewUrl} />
+                      </>
+                    )}
                   </Group>
                 </Table.Td>
               </Table.Tr>

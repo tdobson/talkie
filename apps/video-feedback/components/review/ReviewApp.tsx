@@ -5,9 +5,13 @@ import { type ReactNode, useCallback, useEffect, useReducer, useRef, useState } 
 import { Uploader, type UploaderOptions } from '@/lib/capture/uploader';
 import { PRACTICE_CLIP, PRACTICE_CLIP_FRAME } from '@/lib/constants';
 import { initialState, reducer } from '@/lib/review/machine';
+import { isTouchOnly } from '@/lib/review/device';
+import type { NextFilm, PreviousNotes, ReviewShare } from '@/lib/review/page';
 import { readProfile, saveProfile } from '@/lib/review/profile';
+import { nameKey } from '@/lib/shares/names';
 import type { MediaKind } from '@/lib/types';
 import { useSession } from './hooks/useSession';
+import { NotesBeside } from './NotesBeside';
 import { Player, type PlayerUploader } from './player/Player';
 import classes from './review.module.css';
 import { MicCheck } from './screens/MicCheck';
@@ -37,6 +41,11 @@ export interface ReviewAppProps {
   mediaKinds?: Record<number, MediaKind>;
   /** Poster image of each Talkie version that has one, by version number. */
   posterUrls?: Record<number, string>;
+  /**
+   * Whose personal link this is. Left off the general link. Their old notes and their next
+   * film are not in the page: they are fetched once a session is theirs (see useSession).
+   */
+  share?: ReviewShare;
   /** Test seam. Defaults to the real IndexedDB-backed uploader. */
   createUploader?: (options: UploaderOptions) => ReviewUploader;
 }
@@ -45,15 +54,6 @@ const MIC_CONSTRAINTS: MediaStreamConstraints = {
   audio: { echoCancellation: true, noiseSuppression: true },
 };
 const FADE_MS = 150;
-
-/** A phone or tablet: the main pointer is a finger and no mouse or trackpad is attached. */
-function isTouchOnly(): boolean {
-  if (typeof window.matchMedia !== 'function') return false;
-  return (
-    window.matchMedia('(pointer: coarse)').matches &&
-    !window.matchMedia('(any-pointer: fine)').matches
-  );
-}
 
 /**
  * True when the browser already lets this site use the microphone, so there is nothing to
@@ -95,6 +95,7 @@ export function ReviewApp({
   frameDurations,
   mediaKinds,
   posterUrls,
+  share,
   createUploader,
 }: ReviewAppProps) {
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -110,7 +111,19 @@ export function ReviewApp({
   const [noDevice, setNoDevice] = useState(false);
   /** The browser already allows the microphone: no explanation, it is just switched on. */
   const [micAllowed, setMicAllowed] = useState(false);
+  /** On a personal link, their own notes from the version they last finished. */
+  const [oldNotes, setOldNotes] = useState<PreviousNotes | null>(null);
+  /** After Done, a team member's next film: null when nothing else waits, undefined unknown. */
+  const [nextFilm, setNextFilm] = useState<NextFilm | null | undefined>(undefined);
   const session = useSession(token);
+  /**
+   * The person a personal link was made for is the one reviewing: they kept its name. The
+   * server attributes the session to the share by the same rule, and gives their old notes
+   * and their next film only to a session it attributed, so someone who said "Not you?" never
+   * receives them.
+   */
+  const isSharedPerson = (name: string) =>
+    share !== undefined && nameKey(name) === nameKey(share.name);
 
   const createUploaderRef = useRef(createUploader);
   createUploaderRef.current = createUploader;
@@ -256,7 +269,9 @@ export function ReviewApp({
     setStartFailed(false);
     try {
       const created = await session.start(state.name);
-      saveProfile({ name: state.name });
+      // A personal link's name is not this browser's: opening someone's link on your own
+      // computer must not make you them next time. A name typed after "Not you?" is kept.
+      if (!isSharedPerson(state.name)) saveProfile({ name: state.name });
       dispatch({
         type: 'sessionStarted',
         sessionId: created.sessionId,
@@ -273,9 +288,39 @@ export function ReviewApp({
   };
 
   const finish = async () => {
-    if (state.sessionId !== null) await session.finish(state.sessionId);
+    const sid = state.sessionId;
+    if (sid !== null) await session.finish(sid);
+    // A team member on their own link is offered their next film. Asked for before Thanks
+    // shows, so it never changes under them.
+    if (sid !== null && share?.team === true && isSharedPerson(state.name)) {
+      setNextFilm(await session.next(sid).catch(() => undefined));
+    }
     dispatch({ type: 'done' });
   };
+
+  // Their own notes from the version they last finished, beside the film: once the session
+  // is theirs, and only when the page says there is such a version.
+  const notesSession =
+    state.practice === null &&
+    (state.screen === 'player' || state.screen === 'end' || state.screen === 'general') &&
+    share?.lastWatched !== undefined &&
+    isSharedPerson(state.name)
+      ? state.sessionId
+      : null;
+  useEffect(() => {
+    if (notesSession === null) return;
+    let live = true;
+    session.previousNotes(notesSession).then(
+      (notes) => {
+        if (live) setOldNotes(notes);
+      },
+      // The film plays on without them.
+      () => {}
+    );
+    return () => {
+      live = false;
+    };
+  }, [notesSession, session]);
 
   // A browser that already allows the microphone: switch it on without the explanation. Unless
   // there is a newer version to tell them about: that notice is on the explanation screen.
@@ -309,7 +354,10 @@ export function ReviewApp({
             title={title}
             version={latestVersion}
             posterUrl={posterUrls?.[latestVersion]}
-            knownName={state.name}
+            // A personal link names its person, whatever name this browser remembers.
+            knownName={share?.name ?? state.name}
+            personal={share !== undefined}
+            lastWatched={share?.lastWatched}
             onSubmit={(name) => dispatch({ type: 'submitName', name })}
           />
         </Fade>
@@ -376,7 +424,11 @@ export function ReviewApp({
     case 'thanks':
       return (
         <Fade key="thanks">
-          <Thanks name={state.name} />
+          <Thanks
+            name={state.name}
+            team={share?.team === true && isSharedPerson(state.name)}
+            next={nextFilm}
+          />
         </Fade>
       );
     default:
@@ -402,26 +454,30 @@ export function ReviewApp({
           </Fade>
         );
       }
-      // player, end and general are all the player: it must not remount between them.
+      // player, end and general are all the player: it must not remount between them, so it
+      // keeps its place in the tree whether or not their old notes are beside it.
       return (
         <Fade key="player">
-          <Player
-            // Straight from the practice: the film starts by itself, from the beginning.
-            autoPlay={practisedNowRef.current}
-            token={token}
-            frameDuration={frameDurations?.[state.version ?? latestVersion] ?? frameDuration}
-            mediaKind={mediaKinds?.[state.version ?? latestVersion] ?? 'mp4'}
-            state={state}
-            dispatch={dispatch}
-            stream={stream}
-            uploader={uploader}
-            trouble={trouble}
-            refusedCommentId={refusedCommentId}
-            onReconnectMic={() => void reconnectMic()}
-            reconnecting={asking}
-            reconnectFailed={reconnectFailed}
-            onDone={finish}
-          />
+          <div className={classes.withNotes}>
+            <Player
+              // Straight from the practice: the film starts by itself, from the beginning.
+              autoPlay={practisedNowRef.current}
+              token={token}
+              frameDuration={frameDurations?.[state.version ?? latestVersion] ?? frameDuration}
+              mediaKind={mediaKinds?.[state.version ?? latestVersion] ?? 'mp4'}
+              state={state}
+              dispatch={dispatch}
+              stream={stream}
+              uploader={uploader}
+              trouble={trouble}
+              refusedCommentId={refusedCommentId}
+              onReconnectMic={() => void reconnectMic()}
+              reconnecting={asking}
+              reconnectFailed={reconnectFailed}
+              onDone={finish}
+            />
+            {oldNotes !== null && oldNotes.notes.length > 0 && <NotesBeside {...oldNotes} />}
+          </div>
         </Fade>
       );
   }

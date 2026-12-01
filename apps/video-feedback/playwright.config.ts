@@ -56,7 +56,8 @@ export default defineConfig({
     ].join(' && '),
     // The commands are relative to the app, wherever Playwright was started from.
     cwd: import.meta.dirname,
-    url: E2E_BASE_URL,
+    // Not /: Playwright follows its redirect to /me, which is a 404 with nobody signed in.
+    url: `${E2E_BASE_URL}/favicon.svg`,
     reuseExistingServer: !process.env.CI,
     timeout: 240_000,
     stdout: 'pipe',

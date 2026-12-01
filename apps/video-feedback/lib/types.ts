@@ -21,6 +21,9 @@ export interface VersionRecord {
   mediaKind?: MediaKind;
 }
 
+/** Who can open a film with its general link (`/r/<film token>`). Personal links always work. */
+export type GeneralAccess = 'anyone' | 'people';
+
 export interface VideoRecord {
   videoId: string;
   title: string;
@@ -28,6 +31,34 @@ export interface VideoRecord {
   createdAt: string;
   latestVersion: number;
   versions: VersionRecord[];
+  /** Absent means 'anyone'. With 'people' only personal links open the film. */
+  generalAccess?: GeneralAccess;
+}
+
+/** One person on the team, from DATA_DIR/team.json. Never kept in the repo. */
+export interface TeamMember {
+  id: string;
+  name: string;
+  emails: string[];
+}
+
+/**
+ * A film shared with one person: their personal link. Stored in
+ * DATA_DIR/videos/<videoId>/shares.json. Sharing means "please review this", nothing more.
+ */
+export interface ShareRecord {
+  shareId: string;
+  /** The personal link's secret: `/r/<token>`. A bearer secret, never logged. */
+  token: string;
+  /** The member's name, or what was typed for someone outside the team ("Jo at Example Solar"). */
+  name: string;
+  /** The team member's id, or null for someone outside the team. */
+  memberId: string | null;
+  createdAt: string;
+  /** The admin's email, 'admin' when admin auth is off, or 'agent'. */
+  createdBy: string;
+  /** Set by Withdraw: the link stops working and the share leaves every queue. */
+  withdrawnAt: string | null;
 }
 
 /** For Talkie versions `codec` is 'talkie' and `pixFmt` is 'vector'. */
@@ -50,6 +81,11 @@ export interface SessionRecord {
   userAgent: string;
   startedAt: string;
   doneAt: string | null;
+  /**
+   * The share this session belongs to: set only when it was started from that personal link and
+   * the reviewer kept the share's name.
+   */
+  shareId?: string;
 }
 
 export interface PlayerInfo {
@@ -236,7 +272,10 @@ export interface AdminVersionSummary {
 export interface AdminVideoSummary {
   videoId: string;
   title: string;
+  /** The general link. Present but not working when `generalAccess` is 'people'. */
   reviewUrl: string;
+  /** Present only when the general link is off: only personal links open the film. */
+  generalAccess?: 'people';
   latestVersion: number;
   versions: AdminVersionSummary[];
 }

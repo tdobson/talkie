@@ -47,6 +47,9 @@ function checkProp(name: string, value: unknown, schema: PropSchema): string | n
     }
   }
   if (Array.isArray(value)) {
+    if (schema.minItems !== undefined && value.length < schema.minItems) {
+      return `"${name}" must have at least ${schema.minItems} item${schema.minItems === 1 ? '' : 's'}.`;
+    }
     if (schema.maxItems !== undefined && value.length > schema.maxItems) {
       return `"${name}" may have at most ${schema.maxItems} items.`;
     }

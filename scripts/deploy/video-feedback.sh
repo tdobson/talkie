@@ -58,27 +58,27 @@ live_slot() {
 }
 other_slot() { [[ "$1" == 3001 ]] && echo 3002 || echo 3001; }
 
-# 0 once the app on this port answers / with 200 and the admin API with 401 (no Access token:
-# the guard works), within 60 s.
+# 0 once the app on this port answers / (200, or 307 since / sends team members on to /me) and the
+# admin API with 401 (no Access token: the guard works), within 60 s.
 healthy() {
   local port=$1 got
   for _ in $(seq 1 30); do
     got="$(ssh "$HOST" "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$port/; echo -n ' '; curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$port/api/admin/videos" || true)"
-    [[ "$got" == "200 401" ]] && { echo "slot $port: / 200, admin API 401"; return 0; }
+    [[ "$got" == "200 401" || "$got" == "307 401" ]] && { echo "slot $port: / ${got% *}, admin API 401"; return 0; }
     sleep 2
   done
-  echo "slot $port answered: $got (expect 200 401)"
+  echo "slot $port answered: $got (expect 200 or 307, then 401)"
   return 1
 }
 
-# 0 when the public site answers / with 200 and /admin with Access's 302.
+# 0 when the public site answers / with 200 or 307 (on to /me) and /admin with Access's 302.
 public_ok() {
   local code admin
   for _ in $(seq 1 10); do
     code="$(curl -s -o /dev/null -w '%{http_code}' "$PUBLIC_URL/")"
     admin="$(curl -s -o /dev/null -w '%{http_code}' "$PUBLIC_URL/admin")"
-    echo "public / -> $code, /admin without a login -> $admin (expect 200 and 302)"
-    [[ "$code" == 200 && "$admin" == 302 ]] && return 0
+    echo "public / -> $code, /admin without a login -> $admin (expect 200 or 307, and 302)"
+    [[ ( "$code" == 200 || "$code" == 307 ) && "$admin" == 302 ]] && return 0
     sleep 2
   done
   return 1

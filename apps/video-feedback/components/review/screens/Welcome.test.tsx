@@ -68,4 +68,63 @@ describe('Welcome', () => {
     await userEvent.click(screen.getByTestId(T.startButton));
     expect(onSubmit).toHaveBeenLastCalledWith('Sam');
   });
+
+  it('greets the person a personal link was made for, with no name to type', async () => {
+    const onSubmit = vi.fn();
+    render(<Welcome title="Launch film" knownName="Ada Example" personal onSubmit={onSubmit} />);
+    expect(screen.getByTestId(T.welcomeBack)).toHaveTextContent('Hi Ada Example.');
+    expect(screen.getByTestId(T.notMe)).toHaveTextContent('Not Ada Example?');
+    expect(screen.queryByTestId(T.nameInput)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId(T.startButton));
+    expect(onSubmit).toHaveBeenLastCalledWith('Ada Example');
+  });
+
+  it('lets someone else on a personal link give their own name', async () => {
+    const onSubmit = vi.fn();
+    render(<Welcome title="Launch film" knownName="Ada Example" personal onSubmit={onSubmit} />);
+    await userEvent.click(screen.getByTestId(T.notMe));
+    await userEvent.type(screen.getByTestId(T.nameInput), 'Sam');
+    await userEvent.click(screen.getByTestId(T.startButton));
+    expect(onSubmit).toHaveBeenLastCalledWith('Sam');
+  });
+});
+
+describe('Welcome back on a newer version', () => {
+  it('says nothing extra when they have not finished an earlier version', () => {
+    render(<Welcome title="Launch film" knownName="Ada Example" personal onSubmit={vi.fn()} />);
+    expect(screen.queryByTestId(T.welcomeLastWatched)).toBeNull();
+  });
+
+  it('says which version they last watched and which this is, and no notes', () => {
+    render(
+      <Welcome
+        title="Launch film"
+        version={7}
+        knownName="Ada Example"
+        personal
+        lastWatched={2}
+        onSubmit={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId(T.welcomeLastWatched)).toHaveTextContent(
+      'You last watched v2, this is v7.'
+    );
+    // Their notes are beside the film, fetched once the session is theirs.
+    expect(screen.queryByTestId(T.previousNotes)).toBeNull();
+  });
+
+  it('stops saying it once someone else says it is not them', async () => {
+    render(
+      <Welcome
+        title="Launch film"
+        version={7}
+        knownName="Ada Example"
+        personal
+        lastWatched={2}
+        onSubmit={vi.fn()}
+      />
+    );
+    await userEvent.click(screen.getByTestId(T.notMe));
+    expect(screen.queryByTestId(T.welcomeLastWatched)).toBeNull();
+  });
 });

@@ -19,6 +19,8 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { config } from '@/lib/config';
 import { limits } from '@/lib/limits';
+import { personalUrl } from '@/lib/shares/links';
+import { addShares, type SharePerson } from '@/lib/shares/store';
 import { readJson, writeJsonAtomic } from '@/lib/storage/json';
 import { inboxDir } from '@/lib/storage/paths';
 import { getVideo } from '@/lib/storage/repo';
@@ -76,10 +78,24 @@ export const PART_BLOCKS = 64;
 export type UploadState = 'waiting' | 'receiving' | 'importing' | 'done' | 'failed';
 export type UploadMode = 'new' | 'version';
 
+/** A personal link made when the film came in (upload_film's share_with). */
+export interface UploadShare {
+  name: string;
+  /** A team member (it is in their queue), or someone outside the team (Tim sends the link). */
+  team: boolean;
+  link: string;
+}
+
 export interface UploadResult {
   videoId: string;
   version: number;
   reviewUrl: string;
+  /** Present only when the general link does not open the film: then only personal links do. */
+  generalAccess?: 'people';
+  /** Who the film was shared with as it came in. */
+  shares?: UploadShare[];
+  /** Why sharing failed, when it did. The film is in all the same. */
+  shareError?: string;
 }
 
 export interface UploadRecord {
@@ -91,6 +107,8 @@ export interface UploadRecord {
   mode: UploadMode;
   title?: string;
   videoId?: string;
+  /** Who to share the film with once it is in, worked out when the upload was made. */
+  shareWith?: SharePerson[];
   /** The email of whoever made it, "service token", or null when admin auth is off. */
   createdBy: string | null;
   createdAt: string;
@@ -198,6 +216,7 @@ export interface NewUpload {
   mode: UploadMode;
   title?: string;
   videoId?: string;
+  shareWith?: SharePerson[];
   createdBy: string | null;
 }
 
@@ -216,6 +235,9 @@ export async function createUpload(
     mode: req.mode,
     ...(req.title !== undefined ? { title: req.title } : {}),
     ...(req.videoId !== undefined ? { videoId: req.videoId } : {}),
+    ...(req.shareWith !== undefined && req.shareWith.length > 0
+      ? { shareWith: req.shareWith }
+      : {}),
     createdBy: req.createdBy,
     createdAt: new Date(now).toISOString(),
     expiresAt: expiryAt(now, now),
@@ -611,13 +633,41 @@ async function joinParts(record: UploadRecord): Promise<string> {
   }
 }
 
-/** What an agent does once a film is in. The same words wherever an import ends. */
-export function nextAfterImport(videoId: string): string {
-  return `Give the review link to Tim, not to reviewers. Call wait_for_feedback with videoId "${videoId}" and no cursor: it answers at once with a cursor; call it again with that cursor to wait for comments.`;
+export type ImportFacts = Pick<UploadResult, 'generalAccess' | 'shares' | 'shareError'>;
+
+/**
+ * What an agent does once a film is in. The same words wherever an import ends, with a word
+ * about sharing when the film was shared as it came in, or only opens through personal links.
+ */
+export function nextAfterImport(videoId: string, facts: ImportFacts = {}): string {
+  const said: string[] = [];
+  if (facts.generalAccess === 'people') {
+    said.push(
+      "General access to this film is only people it's shared with, so the review link does not open it: their personal links do (get_video lists them), and they play this version now."
+    );
+  } else {
+    said.push('Give the review link to Tim, not to reviewers.');
+  }
+  const shares = facts.shares ?? [];
+  if (shares.some((s) => s.team)) {
+    said.push('The team members in "shares" see it in their queue; nothing was sent to anyone.');
+  }
+  if (shares.some((s) => !s.team)) {
+    said.push(
+      'Give Tim the links of the people outside the team in "shares": he sends them, never send them yourself.'
+    );
+  }
+  if (facts.shareError) {
+    said.push(`${facts.shareError} Call share_video with video "${videoId}" to share it.`);
+  }
+  said.push(
+    `Call wait_for_feedback with videoId "${videoId}" and no cursor: it answers at once with a cursor; call it again with that cursor to wait for comments.`
+  );
+  return said.join(' ');
 }
 
 function doneBody(result: UploadResult) {
-  return { ok: true, state: 'done', ...result, next: nextAfterImport(result.videoId) };
+  return { ok: true, state: 'done', ...result, next: nextAfterImport(result.videoId, result) };
 }
 
 function failedBody(record: UploadRecord) {
@@ -633,7 +683,36 @@ function failedBody(record: UploadRecord) {
 /** What to do about a failed upload: import the film left in the inbox, or start again. */
 export function failedNext(record: UploadRecord): string {
   if (!record.inboxFile) return 'Run upload_film again for a new command.';
-  return `The film stays in the inbox as ${JSON.stringify(record.inboxFile)}. Fix what the reason says (nothing, if the import was cut off) and ${importFromInboxCall(record, record.inboxFile)}; or fix the file and run upload_film again.`;
+  const share =
+    record.shareWith !== undefined && record.shareWith.length > 0
+      ? ' import_from_inbox does not share it: once it is in, call share_video for the people in share_with.'
+      : '';
+  return `The film stays in the inbox as ${JSON.stringify(record.inboxFile)}. Fix what the reason says (nothing, if the import was cut off) and ${importFromInboxCall(record, record.inboxFile)}; or fix the file and run upload_film again.${share}`;
+}
+
+/**
+ * Shares a film that has just come in with the people upload_film named. A failure here never
+ * fails the upload: the film is in, and the answer says how to share it by hand.
+ */
+async function shareOnImport(videoId: string, people: SharePerson[]): Promise<ImportFacts> {
+  try {
+    const shares = await addShares(videoId, people, 'agent');
+    const seen = new Set<string>();
+    const out: UploadShare[] = [];
+    for (const share of shares) {
+      if (seen.has(share.shareId)) continue;
+      seen.add(share.shareId);
+      out.push({
+        name: share.name,
+        team: share.memberId !== null,
+        link: personalUrl(config().publicBaseUrl, share),
+      });
+    }
+    return { shares: out };
+  } catch (err) {
+    console.error('Could not share an uploaded film.', err);
+    return { shareError: `The film is in, but sharing it failed: ${(err as Error).message}` };
+  }
 }
 
 /** How an upload that has finished, one way or the other, is answered. */
@@ -685,11 +764,21 @@ async function importParts(record: UploadRecord): Promise<UploadRecord> {
       const video = await getVideo(imported.videoId);
       if (video === null) throw new Error('the imported video went missing');
       const reviewUrl = reviewUrlOf(video, config().publicBaseUrl);
+      const sharing =
+        record.shareWith !== undefined && record.shareWith.length > 0
+          ? await shareOnImport(video.videoId, record.shareWith)
+          : {};
       const { error: _error, ...rest } = current;
       current = {
         ...rest,
         state: 'done',
-        result: { videoId: imported.videoId, version: imported.version, reviewUrl },
+        result: {
+          videoId: imported.videoId,
+          version: imported.version,
+          reviewUrl,
+          ...(video.generalAccess === 'people' ? { generalAccess: 'people' as const } : {}),
+          ...sharing,
+        },
       };
     }
   } catch (err) {

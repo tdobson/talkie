@@ -30,6 +30,11 @@ export function stagingDir(): string {
   return join(config().dataDir, 'staging');
 }
 
+/** The team: who /me knows by email, and who a film can be shared with by name. */
+export function teamPath(): string {
+  return join(config().dataDir, 'team.json');
+}
+
 export function videosDir(): string {
   return join(config().dataDir, 'videos');
 }
@@ -37,6 +42,11 @@ export function videosDir(): string {
 export function videoDir(videoId: string): string {
   assertSafeId(videoId, 'video');
   return join(videosDir(), videoId);
+}
+
+/** Everyone a video is shared with: `{ "shares": ShareRecord[] }`. */
+export function sharesPath(videoId: string): string {
+  return join(videoDir(videoId), 'shares.json');
 }
 
 export function versionDir(videoId: string, version: number): string {

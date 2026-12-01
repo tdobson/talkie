@@ -218,11 +218,15 @@ async function addVersion(videoId: string, source: VersionSource): Promise<Impor
     await rm(dir, { recursive: true, force: true });
     await mkdir(dir, { recursive: true });
     await source.fill(videoId, version, dir);
+    // Filling can take minutes. The lock only holds within this process, and an import from the
+    // command line runs in its own, so the record is read again here: a change made meanwhile
+    // (general access switched off, say) must not be written back over.
+    const fresh = (await getVideo(videoId)) ?? video;
     await saveVideo({
-      ...video,
+      ...fresh,
       latestVersion: version,
       versions: [
-        ...video.versions,
+        ...fresh.versions.filter((v) => v.version !== version),
         {
           version,
           importedAt: new Date().toISOString(),

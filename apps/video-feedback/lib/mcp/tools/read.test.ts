@@ -1,10 +1,12 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writePipelineStatus } from '@/lib/pipeline/pipeline-status';
+import { addShares, setGeneralAccess, withdrawShare } from '@/lib/shares/store';
+import { seedNote, seedSession, seedTeam } from '@/lib/shares/testutil';
 import { writeJsonAtomic } from '@/lib/storage/json';
-import { commentDir } from '@/lib/storage/paths';
-import { writeCommentMeta } from '@/lib/storage/repo';
-import type { CommentStatus, Moment } from '@/lib/types';
+import { commentDir, sharesPath } from '@/lib/storage/paths';
+import { getVideo, writeCommentMeta } from '@/lib/storage/repo';
+import type { CommentStatus, Moment, VideoRecord } from '@/lib/types';
 import {
   SEED,
   seedExport,
@@ -281,6 +283,104 @@ describe('get_video', () => {
         workerOnItNow: true,
       }),
     ]);
+  });
+
+  it('lists who it is shared with, how far each got, and the general access', async () => {
+    await seedTeam();
+    const video = (await getVideo(VIDEO_ID)) as VideoRecord;
+    const [ada, bob, cy, jo] = await addShares(
+      VIDEO_ID,
+      [
+        { memberId: 'ada' },
+        { memberId: 'bob' },
+        { memberId: 'cy' },
+        { name: 'Jo at Example Solar' },
+      ],
+      'admin'
+    );
+    // Ada pressed Done on version 2 with two notes, Bob is watching it, Cy finished version 1.
+    const adas = await seedSession(video, {
+      shareId: ada.shareId,
+      name: 'Ada Example',
+      doneAt: '2026-11-21T10:00:00.000Z',
+    });
+    await seedNote(adas, { t: 3, text: 'Too fast here.' });
+    await seedNote(adas, { t: 20, text: 'Lovely.' });
+    await seedNote(adas, { t: 30, state: 'empty' });
+    await seedSession(video, { shareId: bob.shareId, name: 'Bob Sample' });
+    await seedSession(video, {
+      version: 1,
+      shareId: cy.shareId,
+      name: 'Cy Placeholder',
+      doneAt: '2026-11-19T10:00:00.000Z',
+    });
+    const [old] = await addShares(VIDEO_ID, [{ name: 'Old Contact' }], 'admin');
+    await withdrawShare(VIDEO_ID, old.shareId);
+
+    const r = await call('get_video', { videoId: VIDEO_ID });
+    const head = header(r);
+    expect(head).toContain('Shared with (4):');
+    expect(head).toContain(`- Ada Example (team): done v2, 2 notes. Link: ${BASE}/r/${ada.token}`);
+    expect(head).toContain(`- Bob Sample (team): watching v2. Link: ${BASE}/r/${bob.token}`);
+    expect(head).toContain(`- Cy Placeholder (team): watched v1, now on v2. Link: ${BASE}/r/`);
+    expect(head).toContain(
+      `- Jo at Example Solar (outside the team): not opened yet. Link: ${BASE}/r/${jo.token}`
+    );
+    expect(head).toContain('1 withdrawn link no longer works.');
+    expect(head).toContain('General access: anyone with the link.');
+    expect(head).not.toContain('Old Contact');
+    expect(head).not.toMatch(/[\u2013\u2014]/);
+    const v = json(r);
+    expect(v.generalAccess).toBe('anyone');
+    expect(v.sharedWith.map((p: { status: string }) => p.status)).toEqual([
+      'done v2, 2 notes',
+      'watching v2',
+      'watched v1, now on v2',
+      'not opened yet',
+    ]);
+    expect(v.sharedWith[0]).toEqual({
+      name: 'Ada Example',
+      team: true,
+      memberId: 'ada',
+      shareId: ada.shareId,
+      status: 'done v2, 2 notes',
+      state: 'done',
+      lastDoneVersion: 2,
+      notes: 2,
+      sharedAt: ada.createdAt,
+      link: `${BASE}/r/${ada.token}`,
+    });
+    expect(v.sharedWith[3]).toMatchObject({ team: false, memberId: null, state: 'not-opened' });
+  });
+
+  it('says when it is shared with nobody, and when only people it is shared with can open it', async () => {
+    expect(header(await call('get_video', { videoId: VIDEO_ID }))).toContain(
+      'Shared with: nobody yet. share_video shares it'
+    );
+    await setGeneralAccess(VIDEO_ID, 'people');
+    const r = await call('get_video', { videoId: VIDEO_ID });
+    expect(header(r)).toContain(
+      "General access: only people it's shared with (the review link does not open it)."
+    );
+    expect(json(r).generalAccess).toBe('people');
+
+    const list = await call('list_videos');
+    expect(header(list)).toMatch(/generalAccess "people" opens only through the personal links/);
+    const listed = json(list).find((x: { videoId: string }) => x.videoId === VIDEO_ID);
+    expect(listed.generalAccess).toBe('people');
+  });
+
+  it('still answers when the list of shares cannot be read', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await writeFile(sharesPath(VIDEO_ID), '{ not json');
+      const r = await call('get_video', { videoId: VIDEO_ID });
+      expect(r.isError).toBeUndefined();
+      expect(header(r)).toContain('cannot be read right now');
+      expect(json(r).sharedWith).toBeUndefined();
+    } finally {
+      quiet.mockRestore();
+    }
   });
 
   it('names list_videos for an unknown video', async () => {

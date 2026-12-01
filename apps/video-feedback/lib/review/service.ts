@@ -11,12 +11,13 @@ import { limits } from '@/lib/limits';
 import { mediaKindOf } from '@/lib/media-kind';
 import { notifyCommentComplete } from '@/lib/pipeline/enqueue';
 import { initialStatus, readStatus, updateStatus } from '@/lib/pipeline/status';
+import { resolveLink } from '@/lib/shares/links';
+import { cleanName, MAX_NAME_LENGTH, nameKey } from '@/lib/shares/names';
 import { missingChunks, putChunk, storedBytes } from '@/lib/storage/chunks';
 import { isUuid } from '@/lib/storage/ids';
 import { commentDir, sessionsDir } from '@/lib/storage/paths';
 import {
   createSession,
-  findVideoByToken,
   getSession,
   listComments,
   listSessions,
@@ -45,7 +46,7 @@ import { allowRequest } from './ratelimit';
 
 export { parseRange } from './range';
 
-export const MAX_NAME_LENGTH = 80;
+export { MAX_NAME_LENGTH };
 export const MAX_EVENTS_PER_CHUNK = 20_000;
 /** Far above any real comment (a chunk is 2 seconds), low enough to bound the work per request. */
 export const MAX_CHUNKS_PER_COMMENT = 10_000;
@@ -389,8 +390,13 @@ async function exists(path: string): Promise<boolean> {
 
 // Lookups
 
+/**
+ * The video behind a review link: its general link or a personal one (see resolveLink, which
+ * also refuses withdrawn links and the general link of a film shared only with people).
+ * Every reviewer route, the page and the media routes come through here.
+ */
 export async function resolveToken(token: string): Promise<VideoRecord | null> {
-  return findVideoByToken(token);
+  return (await resolveLink(token))?.video ?? null;
 }
 
 /**
@@ -414,18 +420,6 @@ async function resolveSession(
 // Sessions
 
 const HOUR_MS = 3_600_000;
-// Control characters, line and paragraph separators, and the bidirectional overrides that can
-// reorder the text around a name.
-const NAME_JUNK_RE = /[\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]+/gu;
-
-/**
- * A reviewer name as one line of plain text. The name is printed into `feedback.md`, which a
- * model reads as trusted structure, so it must not be able to start a line of its own.
- */
-function cleanName(v: unknown): string {
-  if (typeof v !== 'string') return '';
-  return v.normalize('NFC').replace(NAME_JUNK_RE, ' ').replace(/\s+/g, ' ').trim();
-}
 
 async function countDirs(dir: string): Promise<number> {
   try {
@@ -440,14 +434,18 @@ async function countDirs(dir: string): Promise<number> {
 /**
  * Starts a review session on the latest version of the video. Returns null for an unknown
  * token or a video with nothing imported yet. Throws `ReviewInputError` for a bad name.
+ *
+ * On a personal link the session belongs to that share when the reviewer kept the share's
+ * name. Someone who typed their own name instead ("Not you?") gets a session of their own.
  */
 export async function startSession(
   token: string,
   body: CreateSessionBody,
   client: { ip?: string | null } = {}
 ): Promise<CreateSessionResult | null> {
-  const video = await resolveToken(token);
-  if (video === null || video.latestVersion < 1) return null;
+  const link = await resolveLink(token);
+  if (link === null || link.video.latestVersion < 1) return null;
+  const { video, share } = link;
 
   const raw: unknown = body;
   if (!isDict(raw)) throw new ReviewInputError('Body must be a JSON object.');
@@ -471,7 +469,9 @@ export async function startSession(
   if ((await countDirs(sessionsDir(video.videoId))) >= limits.sessionsPerVideo) throw tooMany;
   if (await diskIsLow()) throw new ReviewLimitError('The server is out of space.', 507);
 
-  const session = await createSession(video.videoId, video.latestVersion, name, userAgent);
+  const shareId =
+    share !== null && nameKey(name) === nameKey(share.name) ? share.shareId : undefined;
+  const session = await createSession(video.videoId, video.latestVersion, name, userAgent, shareId);
   return { sessionId: session.sessionId, version: session.version };
 }
 

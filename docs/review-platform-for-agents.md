@@ -60,15 +60,17 @@ it, then `/mcp`, `video-feedback`, Reconnect. Never use Authenticate: there is n
 | Tool | What it does |
 | --- | --- |
 | `list_videos` | Every video: id, title, MP4 or Talkie, review link, how much feedback, what is still processing. |
-| `get_video` | One video: its versions, its reviewers and their sessions, what is still processing. |
+| `get_video` | One video: its versions, its reviewers and their sessions, what is still processing, who it is shared with and how far each person got, and its general access. |
 | `get_feedback` | The comments, about ten at a time (each answer is kept under Claude Code's size limit, and says the next `offset`): what they said (pointing marked with 📍), where in the film, the Talkie scene, frame and caption, and the stills as images. Filters: `version`, `since`, `reviewer`, `images`; `sort: "oldest"` pages safely while a review is still going. |
 | `get_comment` | One comment in full: every still, the zoomed views, each word with where the pointer was. |
 | `wait_for_feedback` | Called with no cursor, answers at once with one. Called with that cursor, waits until comments finish processing (or a reviewer presses Done) and returns them with their stills and a new cursor. Pass back the newest cursor and nothing is missed or repeated; a reprocessed comment is reported again. |
-| `upload_film` | Gives one shell command that sends a local film (`.mp4`, `.m4v` or `.mov` in H.264, or a Talkie `.lottie`; up to 4 GB, in 64 MB parts) and imports it as a new video or the next version. It prints the review link. Run big files in the background; running it again resumes. |
+| `upload_film` | Gives one shell command that sends a local film (`.mp4`, `.m4v` or `.mov` in H.264, or a Talkie `.lottie`; up to 4 GB, in 64 MB parts) and imports it as a new video or the next version. It prints the review link. Run big files in the background; running it again resumes. `share_with` shares it once it is in, as `share_video` does. |
 | `get_upload` | Where an upload has got to, and its result. |
 | `list_inbox`, `import_from_inbox` | For a file already copied into the inbox on geriatrix. |
 | `rename_video` | Changes a video's title. |
 | `reprocess_comments` | Runs comments through transcription and stills again (by default, the ones that failed). |
+| `share_video` | Shares a video with people: team members (by id, name, first name or email) or anyone outside the team. Each gets a personal link. See "Share a film" below. |
+| `withdraw_share` | Stops one person's link working and takes the film out of their queue. |
 
 Two prompts come with it, as slash commands in Claude Code: `/mcp__video-feedback__act-on-feedback`
 (read all the feedback on a video and plan the changes) and `/mcp__video-feedback__put-film-up`.
@@ -196,6 +198,9 @@ curl -sS "${H[@]}" -H 'Content-Type: application/json' \
 
 # 3. The review link is in the answer, as reviewUrl. To list them all again later:
 curl -sS "${H[@]}" $VF/api/admin/videos | jq -r '.[] | "\(.videoId)  \(.title)  \(.reviewUrl)"'
+#    A film whose general access is "only people it's shared with" also has
+#    "generalAccess":"people", in both answers: its reviewUrl does not open it, so do not
+#    pass it on. Personal links do (get_video lists them), and they play the new version.
 
 # 4. Start a watcher now, in the background, so the feedback comes to you (see below).
 node apps/video-feedback/scripts/watch-feedback.mjs roof-how-a-batten-gauge-works-x1y2 \
@@ -223,6 +228,26 @@ Do not make a film smaller to get it in.
 **Give the review link to Tim**, not to reviewers. Sending anything to another person needs Tim's
 sign-off on the exact words. Whether a new cut goes in as a new video or as the next version of an
 old one is also Tim's call when it is not obvious.
+
+## Share a film
+
+Sharing a film with someone asks them to review it. That is all it means: there are no asks, no
+due dates and no kinds of review. Each person gets a personal link that always plays the latest
+version, so a new version of the film needs no new share. The app never sends anything.
+
+- **Team members** (the team is kept on the server, not in this repo) see what is shared with them
+  in their queue. When a film was made for them, share it straight with them:
+  `share_video` with `video` and `with: ["ada"]`, or `share_with` on `upload_film`. Name them
+  by id, full name, first name or email.
+- **Anyone outside the team:** `share_video` with how they should be greeted, such as
+  `"Jo at Example Solar"`. You get their link back and nothing is sent: give it to Tim, never send it
+  yourself.
+- `get_video` shows who it is shared with and where each person is ("not opened yet",
+  "watching v7", "done v7, 3 notes", "watched v2, now on v7"), with their links.
+  `withdraw_share` stops one link working; what they already said stays.
+- The general review link keeps working for anyone who has it, unless Tim switches the film's
+  general access to "only people it's shared with". Then only personal links open it, and the
+  tools say so.
 
 ## Read the feedback
 

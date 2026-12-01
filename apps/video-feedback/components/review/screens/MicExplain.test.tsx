@@ -17,4 +17,10 @@ describe('MicExplain', () => {
     render(<MicExplain onContinue={vi.fn()} waiting />);
     expect(screen.getByTestId(T.micContinue)).toBeDisabled();
   });
+
+  it('says a newer version has come, without any notes: those are beside the film', () => {
+    render(<MicExplain onContinue={vi.fn()} version={3} newerThan={2} />);
+    expect(screen.getByTestId(T.newerVersion)).toHaveTextContent(copy.newerVersion(3, 2));
+    expect(screen.queryByTestId(T.previousNotes)).toBeNull();
+  });
 });

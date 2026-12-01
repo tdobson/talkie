@@ -6,7 +6,9 @@ import {
   ID_RE,
   inboxDir,
   sessionDir,
+  sharesPath,
   sourcePath,
+  teamPath,
   versionDir,
   videoDir,
 } from './paths';
@@ -48,6 +50,8 @@ it('accepts good ids', () => {
 
 it('builds the storage layout under DATA_DIR', () => {
   expect(inboxDir()).toBe(join(dir, 'inbox'));
+  expect(teamPath()).toBe(join(dir, 'team.json'));
+  expect(sharesPath('film-ab12')).toBe(join(dir, 'videos/film-ab12/shares.json'));
   expect(videoDir('film-ab12')).toBe(join(dir, 'videos/film-ab12'));
   expect(versionDir('film-ab12', 2)).toBe(join(dir, 'videos/film-ab12/versions/2'));
   expect(sourcePath('film-ab12', 2)).toBe(join(dir, 'videos/film-ab12/versions/2/source.mp4'));
@@ -59,6 +63,7 @@ it('builds the storage layout under DATA_DIR', () => {
 
 it('path builders validate their ids and versions', () => {
   expect(() => videoDir('../etc')).toThrow();
+  expect(() => sharesPath('../etc')).toThrow();
   expect(() => sessionDir('film-ab12', '..')).toThrow();
   expect(() => commentDir({ videoId: 'film-ab12', sessionId: SID, commentId: '../x' })).toThrow();
   for (const bad of [0, -1, 1.5, Number.NaN, '1' as unknown as number]) {

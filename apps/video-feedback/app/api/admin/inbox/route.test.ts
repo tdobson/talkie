@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { GET as getVideos } from '@/app/api/admin/videos/route';
 import { resetConfigForTests } from '@/lib/config';
 import { fx } from '@/lib/media/testutil';
+import { setGeneralAccess } from '@/lib/shares/store';
 import { inboxDir } from '@/lib/storage/paths';
 import type { AdminVideoSummary, ImportResult, InboxFile } from '@/lib/types';
 import { withTmpData } from '@/test/helpers/tmpData';
@@ -83,6 +84,33 @@ it('lists the inbox, imports a file, and lists the video with its review URL', a
   const summaries = (await videos.json()) as AdminVideoSummary[];
   expect(summaries).toMatchObject([{ title: 'Launch film', latestVersion: 1 }]);
   expect(summaries[0].reviewUrl).toMatch(/^https:\/\/fb\.example\.com\/r\/[\w-]{43}$/);
+});
+
+it('says when the general link is off, so an agent never hands out a dead link', async () => {
+  setAuth('off');
+  process.env.PUBLIC_BASE_URL = 'https://fb.example.com';
+  resetConfigForTests();
+  await copyFile(fx('h264.mp4'), join(inboxDir(), 'film.mp4'));
+  const first = (await (
+    await post({ filename: 'film.mp4', mode: 'new', title: 'Launch film' })
+  ).json()) as ImportResult & { generalAccess?: string; next: string[] };
+  if (!first.ok) throw new Error(first.reason);
+  expect(first).not.toHaveProperty('generalAccess');
+  expect(first.next[0]).toBe('Give the review link to Tim, not to reviewers.');
+
+  await setGeneralAccess(first.videoId, 'people');
+  await copyFile(fx('h264.mp4'), join(inboxDir(), 'film-v2.mp4'));
+  const second = (await (
+    await post({ filename: 'film-v2.mp4', mode: 'version', videoId: first.videoId })
+  ).json()) as ImportResult & { generalAccess?: string; next: string[] };
+  expect(second).toMatchObject({ ok: true, version: 2, generalAccess: 'people' });
+  expect(second.next[0]).toMatch(/only people it's shared with/);
+  expect(second.next.join(' ')).not.toContain('Give the review link to Tim');
+
+  const summaries = (await (
+    await getVideos(new Request('http://x/api/admin/videos'), {})
+  ).json()) as AdminVideoSummary[];
+  expect(summaries[0]).toMatchObject({ videoId: first.videoId, generalAccess: 'people' });
 });
 
 it('answers 400 with the reason when the import is refused', async () => {

@@ -81,3 +81,13 @@ it('allows ADMIN_AUTH=off in production only with E2E_TEST_MODE=1', () => {
   expect(() => loadConfig({ ...e2e, E2E_TEST_MODE: '0' })).toThrow(/ADMIN_AUTH=off/);
   expect(() => loadConfig({ ...e2e, E2E_TEST_MODE: undefined })).toThrow(/ADMIN_AUTH=off/);
 });
+it('reads the audience of the team Access application (/me) from CF_ACCESS_TEAM_AUD', () => {
+  expect(loadConfig({}).cfAccessTeamAud).toBeNull();
+  expect(loadConfig({ CF_ACCESS_TEAM_AUD: ' team-aud ' }).cfAccessTeamAud).toBe('team-aud');
+  expect(loadConfig({ ...prod, CF_ACCESS_TEAM_AUD: 'team-aud' }).cfAccessTeamAud).toBe('team-aud');
+});
+it('starts in production without CF_ACCESS_TEAM_AUD: /me then knows nobody', () => {
+  const c = loadConfig({ ...prod, CF_ACCESS_TEAM_AUD: undefined });
+  expect(c.cfAccessTeamAud).toBeNull();
+  expect(c.cfAccessAud).toBe('aud');
+});

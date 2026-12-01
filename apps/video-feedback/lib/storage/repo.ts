@@ -1,7 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { CommentMeta, CommentRef, SessionRecord, VideoRecord } from '@/lib/types';
+import type { CommentMeta, CommentRef, SessionRecord, ShareRecord, VideoRecord } from '@/lib/types';
 import { isUuid, newToken, newVideoId } from './ids';
 import { readJson, writeJsonAtomic } from './json';
 import {
@@ -10,6 +10,7 @@ import {
   ID_RE,
   sessionDir,
   sessionsDir,
+  sharesPath,
   videoDir,
   videosDir,
 } from './paths';
@@ -67,7 +68,7 @@ export async function getVideo(videoId: string): Promise<VideoRecord | null> {
 
 export async function saveVideo(v: VideoRecord): Promise<void> {
   await writeJsonAtomic(videoJson(v.videoId), v);
-  tokenIndex = null;
+  dropTokenIndex();
 }
 
 /** All videos, oldest first. Directories without a readable `video.json` are skipped. */
@@ -82,62 +83,178 @@ export async function listVideos(): Promise<VideoRecord[]> {
   );
 }
 
+// Shares
+//
+// The low-level file: lib/shares/store.ts holds the rules (who, idempotence, withdrawing) and
+// does every write under its lock.
+
+/** No real token is near this long. A longer one is not looked up at all. */
+const MAX_TOKEN_LENGTH = 256;
+
+type Dict = Record<string, unknown>;
+
+const isDict = (v: unknown): v is Dict => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isText = (v: unknown, max: number): v is string =>
+  typeof v === 'string' && v.length > 0 && v.length <= max;
+
+/** A stored share with every field of the right type, or null. */
+function parseShare(v: unknown): ShareRecord | null {
+  if (!isDict(v)) return null;
+  const { shareId, token, name, memberId, createdAt, createdBy, withdrawnAt } = v;
+  if (typeof shareId !== 'string' || !isUuid(shareId)) return null;
+  if (!isText(token, MAX_TOKEN_LENGTH) || !isText(name, 200)) return null;
+  if (memberId !== null && !isText(memberId, 200)) return null;
+  if (typeof createdAt !== 'string' || typeof createdBy !== 'string') return null;
+  if (withdrawnAt !== null && typeof withdrawnAt !== 'string') return null;
+  return { shareId, token, name, memberId, createdAt, createdBy, withdrawnAt };
+}
+
+/**
+ * Everyone the video is shared with, withdrawn shares included, in stored order. Empty when it
+ * is shared with nobody. Entries that are not shares are left out. Throws when the file cannot
+ * be parsed, so nothing ever writes over a file it could not read.
+ */
+export async function readShares(videoId: string): Promise<ShareRecord[]> {
+  const stored = await readJson<unknown>(sharesPath(videoId));
+  if (!isDict(stored) || !Array.isArray(stored.shares)) return [];
+  return stored.shares.map(parseShare).filter((s): s is ShareRecord => s !== null);
+}
+
+export async function saveShares(videoId: string, shares: ShareRecord[]): Promise<void> {
+  await writeJsonAtomic(sharesPath(videoId), { shares });
+  dropTokenIndex();
+}
+
 // Token lookup
 //
-// Review links are looked up on every reviewer request, so the token to videoId mapping is
-// kept in memory. Only SHA-256 digests of the tokens are held, which gives equal-length
-// buffers for `timingSafeEqual`. `saveVideo` drops the index. Another process (the import
-// CLI) can also add a video, so a miss rebuilds the index, at most once per interval so that
-// guessing tokens cannot make the server rescan the disk on every request.
+// Review links are looked up on every reviewer request, so the token to film mapping is kept
+// in memory: the film token of every video and the personal token of every share. Only SHA-256
+// digests of the tokens are held, which gives equal-length buffers for `timingSafeEqual`.
+// `saveVideo` and `saveShares` drop the index. Another process (the import CLI) can also add a
+// video, so a miss rebuilds the index, at most once per interval so that guessing tokens cannot
+// make the server rescan the disk on every request.
+//
+// The index lives on globalThis: Next.js can bundle this module more than once (route handlers,
+// pages, instrumentation), and a write through one copy must drop the index of every copy.
+
+interface TokenEntry {
+  videoId: string;
+  /** Null for the film token, the share's id for a personal token. */
+  shareId: string | null;
+  digest: Buffer;
+}
 
 interface TokenIndex {
   dataRoot: string;
   builtAt: number;
-  entries: { videoId: string; digest: Buffer }[];
+  entries: TokenEntry[];
 }
 
 const TOKEN_INDEX_MISS_REBUILD_MS = 2000;
-let tokenIndex: TokenIndex | null = null;
+
+/** `generation` counts the drops, so a build that overlapped a write is not kept. */
+interface IndexState {
+  index: TokenIndex | null;
+  generation: number;
+}
+const INDEX_KEY = Symbol.for('video-feedback.tokenIndex');
+const indexHolder = globalThis as unknown as Record<symbol, IndexState | undefined>;
+
+function indexState(): IndexState {
+  let state = indexHolder[INDEX_KEY];
+  if (!state) {
+    state = { index: null, generation: 0 };
+    indexHolder[INDEX_KEY] = state;
+  }
+  return state;
+}
+
+function dropTokenIndex(): void {
+  const state = indexState();
+  state.index = null;
+  state.generation += 1;
+}
 
 const digestOf = (token: string) => createHash('sha256').update(token).digest();
 
 async function buildTokenIndex(): Promise<TokenIndex> {
   const videos = await listVideos();
-  return {
-    dataRoot: videosDir(),
-    builtAt: Date.now(),
-    entries: videos.map((v) => ({ videoId: v.videoId, digest: digestOf(v.token) })),
-  };
+  const entries: TokenEntry[] = [];
+  for (const v of videos) {
+    entries.push({ videoId: v.videoId, shareId: null, digest: digestOf(v.token) });
+    const shares = await readForList(`shares.json of ${v.videoId}`, () => readShares(v.videoId));
+    for (const share of shares ?? []) {
+      entries.push({ videoId: v.videoId, shareId: share.shareId, digest: digestOf(share.token) });
+    }
+  }
+  return { dataRoot: videosDir(), builtAt: Date.now(), entries };
 }
 
-function lookup(index: TokenIndex, digest: Buffer): string | null {
-  let found: string | null = null;
+function lookup(index: TokenIndex, digest: Buffer): TokenEntry | null {
+  let found: TokenEntry | null = null;
   // No early exit: every entry is compared, each in constant time.
   for (const entry of index.entries) {
-    if (timingSafeEqual(entry.digest, digest)) found = entry.videoId;
+    if (timingSafeEqual(entry.digest, digest)) found = entry;
   }
   return found;
 }
 
-export async function findVideoByToken(token: string): Promise<VideoRecord | null> {
-  if (typeof token !== 'string' || token.length === 0 || token.length > 256) return null;
+/**
+ * Builds the index and keeps it, unless something was saved while it was being built: then it
+ * may be missing what was saved, so it serves this lookup only and the next one builds afresh.
+ */
+async function rebuildTokenIndex(): Promise<TokenIndex> {
+  const state = indexState();
+  const generation = state.generation;
+  const index = await buildTokenIndex();
+  if (state.generation === generation) state.index = index;
+  return index;
+}
+
+async function lookupToken(digest: Buffer): Promise<TokenEntry | null> {
+  let index = indexState().index;
+  if (index === null || index.dataRoot !== videosDir()) index = await rebuildTokenIndex();
+  let entry = lookup(index, digest);
+  if (entry === null && Date.now() - index.builtAt >= TOKEN_INDEX_MISS_REBUILD_MS) {
+    index = await rebuildTokenIndex();
+    entry = lookup(index, digest);
+  }
+  return entry;
+}
+
+/**
+ * The film a review link belongs to: its film token (`share` is null) or the personal token of
+ * one of its shares. Says nothing about whether the link may be used: lib/shares/links.ts
+ * decides that (general access, withdrawn shares). Null when the token is nobody's.
+ */
+export async function findTokenOwner(
+  token: string
+): Promise<{ video: VideoRecord; share: ShareRecord | null } | null> {
+  if (typeof token !== 'string' || token.length === 0 || token.length > MAX_TOKEN_LENGTH) {
+    return null;
+  }
   const digest = digestOf(token);
+  const entry = await lookupToken(digest);
+  if (entry === null) return null;
 
-  let index = tokenIndex;
-  if (index === null || index.dataRoot !== videosDir()) {
-    index = tokenIndex = await buildTokenIndex();
+  // Read the records fresh, and re-check: the index could be stale if a file changed on disk.
+  const video = await getVideo(entry.videoId);
+  if (video === null) return null;
+  if (entry.shareId === null) {
+    return timingSafeEqual(digestOf(video.token), digest) ? { video, share: null } : null;
   }
-  let videoId = lookup(index, digest);
-  if (videoId === null && Date.now() - index.builtAt >= TOKEN_INDEX_MISS_REBUILD_MS) {
-    index = tokenIndex = await buildTokenIndex();
-    videoId = lookup(index, digest);
-  }
-  if (videoId === null) return null;
+  const shares = await readForList(`shares.json of ${video.videoId}`, () =>
+    readShares(video.videoId)
+  );
+  const share = shares?.find((s) => s.shareId === entry.shareId);
+  if (share === undefined || !timingSafeEqual(digestOf(share.token), digest)) return null;
+  return { video, share };
+}
 
-  // Read the record fresh, and re-check: the index could be stale if the file changed on disk.
-  const video = await getVideo(videoId);
-  if (video === null || !timingSafeEqual(digestOf(video.token), digest)) return null;
-  return video;
+/** The video whose film token this is. A personal token is not a film token: null. */
+export async function findVideoByToken(token: string): Promise<VideoRecord | null> {
+  const found = await findTokenOwner(token);
+  return found !== null && found.share === null ? found.video : null;
 }
 
 // Sessions
@@ -145,11 +262,13 @@ export async function findVideoByToken(token: string): Promise<VideoRecord | nul
 const sessionJson = (videoId: string, sessionId: string) =>
   join(sessionDir(videoId, sessionId), 'session.json');
 
+/** `shareId` is given only for a session started from that personal link (see SessionRecord). */
 export async function createSession(
   videoId: string,
   version: number,
   name: string,
-  ua: string
+  ua: string,
+  shareId?: string
 ): Promise<SessionRecord> {
   const session: SessionRecord = {
     sessionId: randomUUID(),
@@ -159,6 +278,7 @@ export async function createSession(
     userAgent: ua,
     startedAt: new Date().toISOString(),
     doneAt: null,
+    ...(shareId === undefined ? {} : { shareId }),
   };
   await saveSession(session);
   return session;

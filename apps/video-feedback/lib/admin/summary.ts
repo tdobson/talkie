@@ -87,6 +87,7 @@ async function summariseVideo(video: VideoRecord, baseUrl: string): Promise<Admi
     videoId: video.videoId,
     title: video.title,
     reviewUrl: `${baseUrl}/r/${video.token}`,
+    ...(video.generalAccess === 'people' && { generalAccess: 'people' as const }),
     latestVersion: video.latestVersion,
     versions: [...byVersion.values()].sort((a, b) => a.version - b.version),
   };

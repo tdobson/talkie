@@ -11,7 +11,28 @@ export const copy = {
     start: 'Start',
     /** A browser that has reviewed before: no name to type. */
     welcomeBack: (name: string) => `Welcome back, ${name}.`,
+    /** A personal link: the film was shared with them by name, and they may never have been here. */
+    hello: (name: string) => `Hi ${name}.`,
     notYou: (name: string) => `Not ${name}?`,
+    /** A personal link, back on a newer version than the one they last finished. */
+    lastWatched: (previous: number, latest: number) =>
+      `You last watched v${previous}, this is v${latest}.`,
+  },
+  /**
+   * A personal link, on a newer version than the one they last finished: their own notes from
+   * then. We never say what changed between versions, because we cannot know.
+   */
+  previousNotes: {
+    heading: (version: number) => `Your notes on v${version}`,
+    transcribing: '(still being transcribed)',
+    noSound: '(pointing only: no sound came through)',
+    noWords: "(we couldn't make out the words)",
+    hide: 'Hide',
+    show: (version: number) => `Your notes on v${version}`,
+    /** In place of a time, for what they said at the end. */
+    end: 'End',
+    showAll: (count: number) => `Show all ${count}`,
+    showFewer: 'Show fewer',
   },
   /** Shown once a video has more than one version, so a reviewer knows which cut this is. */
   version: (n: number) => `Version ${n}`,
@@ -117,6 +138,37 @@ export const copy = {
   thanks: {
     title: (name: string) => `Thanks, ${name}.`,
     body: "That's all come through. If you think of anything else, open the same link again and carry on.",
+    /** A team member's next film, from their queue at /me. */
+    next: (title: string, minutes: number | null) =>
+      minutes === null ? `Next: ${title}` : `Next: ${title} (${minutes} min)`,
+    stopHere: "Stop here, it'll keep",
+    queueEmpty: "That's everything in your queue.",
+    queueLink: 'Back to your queue',
+  },
+  /** A team member's queue at /me. */
+  queue: {
+    pageTitle: 'Your films to watch',
+    hi: (firstName: string) => `Hi ${firstName}`,
+    /** `count` films on show; `minutes` is their known length added up, or null when none is known. */
+    toWatch: (count: number, minutes: number | null) =>
+      minutes === null
+        ? `${count} to watch.`
+        : `${count} to watch, about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`,
+    nothingWaiting: 'Nothing waiting. Thanks!',
+    start: 'Start with the first one',
+    minutes: (minutes: number) => `${minutes} min`,
+    newVersion: (lastWatched: number, latest: number) =>
+      `New version: you last watched v${lastWatched}, this is v${latest}`,
+    started: 'Started',
+    notStarted: 'Not started yet',
+    comingUp: (count: number) => `Coming up (${count})`,
+    comingUpHelp: 'Moves up when you finish one.',
+    doneThisWeek: (count: number) => `Done this week (${count})`,
+    notOnTeam: (email: string) =>
+      `You're signed in as ${email}, which isn't on the team list. If you were sent a link to a film, open that instead.`,
+    /** On a phone or tablet: reviews need a mouse to point with. */
+    needsComputer:
+      'Reviews need a laptop or desktop, because you point at the film with a mouse while you talk. Open this page there to start.',
   },
   mobile: {
     title: 'Best on a computer',

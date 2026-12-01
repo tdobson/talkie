@@ -1,0 +1,68 @@
+/* Phone first: one column, full width on a phone, a comfortable reading width on a computer. */
+.page {
+  min-height: 100dvh;
+  background: var(--mantine-color-gray-0);
+}
+
+.column {
+  width: 100%;
+  max-width: 34rem;
+  margin-inline: auto;
+  padding: var(--mantine-spacing-xl) var(--mantine-spacing-md);
+}
+
+.heading {
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.lead {
+  font-size: 1.0625rem;
+  line-height: 1.6;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* A film card is one big link, easy to hit with a thumb. */
+.item {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 120ms ease;
+}
+
+.item:hover {
+  border-color: var(--mantine-color-indigo-4);
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+/* The film the Start button opens. */
+.item[data-first] {
+  border-color: var(--mantine-color-indigo-5);
+  box-shadow: 0 0 0 1px var(--mantine-color-indigo-5);
+  background: var(--mantine-color-indigo-0);
+}
+
+.title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.minutes {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* Coming up and Done this week: white like the cards, so they stand out from the page. */
+.sections {
+  background: var(--mantine-color-white);
+  border-radius: var(--mantine-radius-md);
+}

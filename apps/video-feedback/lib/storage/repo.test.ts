@@ -1,12 +1,13 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { CommentMeta, CommentRef } from '@/lib/types';
+import type { CommentMeta, CommentRef, ShareRecord } from '@/lib/types';
 import { withTmpData } from '@/test/helpers/tmpData';
-import { isUuid } from './ids';
-import { commentDir, ID_RE, sessionDir, videoDir } from './paths';
+import { isUuid, newToken } from './ids';
+import { commentDir, ID_RE, sessionDir, sharesPath, videoDir } from './paths';
 import {
   createSession,
   createVideo,
+  findTokenOwner,
   findVideoByToken,
   getSession,
   getVideo,
@@ -14,7 +15,9 @@ import {
   listSessions,
   listVideos,
   readCommentMeta,
+  readShares,
   saveSession,
+  saveShares,
   saveVideo,
   writeCommentMeta,
 } from './repo';
@@ -176,4 +179,149 @@ it('one corrupt session.json does not hide the other sessions', async () => {
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
   expect((await listSessions(v.videoId)).map((x) => x.sessionId)).toEqual([good.sessionId]);
   errors.mockRestore();
+});
+
+function share(over: Partial<ShareRecord> = {}): ShareRecord {
+  return {
+    shareId: crypto.randomUUID(),
+    token: newToken(),
+    name: 'Ada Example',
+    memberId: 'ada',
+    createdAt: '2026-12-01T09:00:00.000Z',
+    createdBy: 'admin',
+    withdrawnAt: null,
+    ...over,
+  };
+}
+
+describe('shares and personal tokens', () => {
+  it('readShares is empty for a video shared with nobody, and reads back what was saved', async () => {
+    const v = await createVideo('A');
+    expect(await readShares(v.videoId)).toEqual([]);
+    const a = share();
+    const b = share({ name: 'Jo at Example Solar', memberId: null });
+    await saveShares(v.videoId, [a, b]);
+    expect(await readShares(v.videoId)).toEqual([a, b]);
+    expect(JSON.parse(await readFile(sharesPath(v.videoId), 'utf8'))).toEqual({ shares: [a, b] });
+  });
+
+  it('readShares throws for a corrupt file, so a write can never wipe it', async () => {
+    const v = await createVideo('A');
+    await writeFile(sharesPath(v.videoId), '{"shares": [');
+    await expect(readShares(v.videoId)).rejects.toThrow();
+  });
+
+  it('readShares leaves out entries that are not shares', async () => {
+    const v = await createVideo('A');
+    const good = share();
+    await writeFile(
+      sharesPath(v.videoId),
+      JSON.stringify({ shares: [good, null, 'x', { shareId: 'nope' }, { ...good, token: 7 }] })
+    );
+    expect(await readShares(v.videoId)).toEqual([good]);
+    await writeFile(sharesPath(v.videoId), JSON.stringify({ shares: 'no' }));
+    expect(await readShares(v.videoId)).toEqual([]);
+  });
+
+  it('findTokenOwner finds a film by its film token, with no share', async () => {
+    const v = await createVideo('A');
+    await saveShares(v.videoId, [share()]);
+    const found = await findTokenOwner(v.token);
+    expect(found?.video.videoId).toBe(v.videoId);
+    expect(found?.share).toBeNull();
+  });
+
+  it('findTokenOwner finds a share by its personal token, and the film it belongs to', async () => {
+    const a = await createVideo('A');
+    const b = await createVideo('B');
+    const mine = share();
+    await saveShares(a.videoId, [share(), mine]);
+    await saveShares(b.videoId, [share()]);
+    const found = await findTokenOwner(mine.token);
+    expect(found?.video.videoId).toBe(a.videoId);
+    expect(found?.share).toEqual(mine);
+    expect(await findTokenOwner(`${mine.token.slice(0, -1)}x`)).toBeNull();
+  });
+
+  it('findVideoByToken is the film token only: a personal token does not open it', async () => {
+    const v = await createVideo('A');
+    const mine = share();
+    await saveShares(v.videoId, [mine]);
+    expect(await findVideoByToken(mine.token)).toBeNull();
+    expect((await findVideoByToken(v.token))?.videoId).toBe(v.videoId);
+  });
+
+  it('sees a share saved after the first lookup', async () => {
+    const v = await createVideo('A');
+    expect((await findTokenOwner(v.token))?.share).toBeNull();
+    const mine = share();
+    await saveShares(v.videoId, [mine]);
+    expect((await findTokenOwner(mine.token))?.share?.shareId).toBe(mine.shareId);
+  });
+
+  it('reads the share fresh: a change on disk shows at once, a removed share is gone', async () => {
+    const v = await createVideo('A');
+    const mine = share();
+    await saveShares(v.videoId, [mine]);
+    await findTokenOwner(mine.token);
+    // Written behind the index's back, as another process would.
+    const withdrawn = { ...mine, withdrawnAt: '2026-12-01T10:00:00.000Z' };
+    await writeFile(sharesPath(v.videoId), JSON.stringify({ shares: [withdrawn] }));
+    expect((await findTokenOwner(mine.token))?.share?.withdrawnAt).toBe(withdrawn.withdrawnAt);
+    await writeFile(sharesPath(v.videoId), JSON.stringify({ shares: [] }));
+    expect(await findTokenOwner(mine.token)).toBeNull();
+  });
+
+  it('a lookup that was building the index while a share was saved does not hide the share', async () => {
+    const v = await createVideo('A');
+    for (let i = 0; i < 20; i++) await createVideo(`Filler ${i}`);
+    const mine = share();
+    // The first lookup builds the index from the disk as it was before the save finished.
+    const racing = findTokenOwner(newToken());
+    await saveShares(v.videoId, [mine]);
+    await racing;
+    expect((await findTokenOwner(mine.token))?.share?.shareId).toBe(mine.shareId);
+  });
+
+  it('a share whose token was changed on disk no longer opens with the old one', async () => {
+    const v = await createVideo('A');
+    const mine = share();
+    await saveShares(v.videoId, [mine]);
+    await findTokenOwner(mine.token);
+    await writeFile(
+      sharesPath(v.videoId),
+      JSON.stringify({ shares: [{ ...mine, token: newToken() }] })
+    );
+    expect(await findTokenOwner(mine.token)).toBeNull();
+  });
+
+  it('one corrupt shares.json does not take the other links down', async () => {
+    const good = await createVideo('Good');
+    const bad = await createVideo('Bad');
+    const mine = share();
+    await saveShares(good.videoId, [mine]);
+    await writeFile(sharesPath(bad.videoId), '{"shares": [');
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await findTokenOwner(mine.token))?.share?.shareId).toBe(mine.shareId);
+    expect((await findTokenOwner(bad.token))?.video.videoId).toBe(bad.videoId);
+    errors.mockRestore();
+  });
+
+  it('handles junk tokens', async () => {
+    const v = await createVideo('A');
+    await saveShares(v.videoId, [share()]);
+    for (const bad of ['', 'short', 'x'.repeat(5000), '../../etc/passwd']) {
+      expect(await findTokenOwner(bad)).toBeNull();
+    }
+    expect(await findTokenOwner(undefined as unknown as string)).toBeNull();
+  });
+
+  it('createSession records the share a session belongs to, and only when given one', async () => {
+    const v = await createVideo('A');
+    const shareId = crypto.randomUUID();
+    const s = await createSession(v.videoId, 1, 'Ada Example', 'UA', shareId);
+    expect((await getSession(v.videoId, s.sessionId))?.shareId).toBe(shareId);
+    const plain = await createSession(v.videoId, 1, 'Bob', 'UA');
+    expect(await getSession(v.videoId, plain.sessionId)).not.toHaveProperty('shareId');
+  });
 });

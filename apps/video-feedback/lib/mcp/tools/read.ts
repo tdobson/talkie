@@ -9,8 +9,18 @@ import {
 import { isWorkingOn, readPipelineStatus } from '@/lib/pipeline/pipeline-status';
 import { readStatus } from '@/lib/pipeline/status';
 import { limits } from '@/lib/limits';
+import { personalUrl } from '@/lib/shares/links';
+import { type ShareStatus, shareStatus } from '@/lib/shares/status';
+import { listShares } from '@/lib/shares/store';
 import { listComments, listSessions, listVideos, readCommentMeta } from '@/lib/storage/repo';
-import type { CommentMeta, CommentState, CommentStatus, VideoRecord } from '@/lib/types';
+import type {
+  CommentMeta,
+  CommentState,
+  CommentStatus,
+  SessionRecord,
+  ShareRecord,
+  VideoRecord,
+} from '@/lib/types';
 import {
   type CommentFormat,
   commentText,
@@ -32,6 +42,7 @@ import {
   VIDEO_ID_PROP,
 } from '../common';
 import { jsonContent, ok, type Tool, type ToolAnnotations, textContent, ToolError } from '../types';
+import { sharedSection, statusWords } from './share';
 
 // The read-only tools: what videos there are, who has reviewed them, and the feedback itself.
 // Everything comes from the same files the export reads, so an agent sees what a person
@@ -117,6 +128,7 @@ const listVideosTool: Tool = {
         latestVersion: s.latestVersion,
         versions: record?.versions.length ?? s.versions.length,
         reviewUrl: s.reviewUrl,
+        ...(record?.generalAccess === 'people' ? { generalAccess: 'people' } : {}),
         onLatestVersion: {
           sessions: latest?.sessions ?? 0,
           comments: latest?.comments ?? 0,
@@ -130,9 +142,12 @@ const listVideosTool: Tool = {
       };
     });
     const what = query === '' ? 'videos' : `videos matching "${oneLine(String(args.query))}"`;
+    const peopleOnly = videos.some((v) => 'generalAccess' in v)
+      ? ' A video with generalAccess "people" opens only through the personal links of the people it is shared with (get_video lists them): its reviewUrl does not open it.'
+      : '';
     return ok(
       textContent(
-        `${videos.length} ${what}, newest first. Read a video's feedback with get_feedback (videoId); get_video shows its versions and reviewers.`
+        `${videos.length} ${what}, newest first. Read a video's feedback with get_feedback (videoId); get_video shows its versions, reviewers and who it is shared with.${peopleOnly}`
       ),
       jsonContent(videos)
     );
@@ -166,11 +181,34 @@ function bump(counts: StateCounts, state: CommentState | 'unknown'): void {
   counts[state] = (counts[state] ?? 0) + 1;
 }
 
+/**
+ * Everyone the video is shared with (withdrawn shares only counted), with how far each got.
+ * Null when shares.json cannot be read: the rest of get_video still answers.
+ */
+async function sharedWith(
+  video: VideoRecord,
+  sessions: SessionRecord[]
+): Promise<{ rows: { share: ShareRecord; status: ShareStatus }[]; withdrawn: number } | null> {
+  let shares: ShareRecord[];
+  try {
+    shares = await listShares(video.videoId);
+  } catch (err) {
+    console.error(`[mcp] Could not read who ${video.videoId} is shared with.`, err);
+    return null;
+  }
+  const rows: { share: ShareRecord; status: ShareStatus }[] = [];
+  for (const share of shares) {
+    if (share.withdrawnAt !== null) continue;
+    rows.push({ share, status: await shareStatus(video, share, sessions) });
+  }
+  return { rows, withdrawn: shares.length - rows.length };
+}
+
 const getVideoTool: Tool = {
   name: 'get_video',
   title: 'Get a video',
   description:
-    'One video in detail, as JSON: its review link, every version (when imported, from which file, mp4 or talkie, and its feedback counts), every reviewer (session: name, version watched, when they started, whether they pressed Done or are still watching, their comments by state), and which comments the server is still processing (and whether the worker is on one right now). Use it before get_feedback to see who has reviewed which version, or to check what is still to come.',
+    'One video in detail, as JSON: its review link, every version (when imported, from which file, mp4 or talkie, and its feedback counts), every reviewer (session: name, version watched, when they started, whether they pressed Done or are still watching, their comments by state), which comments the server is still processing (and whether the worker is on one right now), and who it is shared with: each person, how far they got on the latest version ("not opened yet", "watching v7", "done v7, 3 notes", "watched v2, now on v7") and their personal link, plus its general access. Use it before get_feedback to see who has reviewed which version, or to check what is still to come.',
   inputSchema: {
     type: 'object',
     properties: { videoId: VIDEO_ID_PROP },
@@ -268,6 +306,7 @@ const getVideoTool: Tool = {
         };
       });
 
+    const shared = await sharedWith(video, sessions);
     const lines = [
       `"${oneLine(video.title)}" (${video.videoId}): ${video.versions.length} version${video.versions.length === 1 ? '' : 's'}, latest ${video.latestVersion} (${kindOf(video, video.latestVersion)}), ${sessions.length} reviewer session${sessions.length === 1 ? '' : 's'}.`,
       'Comment states: done = transcript and stills ready, empty = they paused but said nothing, failed = processing failed, queued or processing = not ready yet, receiving = still being recorded or uploaded. clipsRendering only delays the video clip of a comment: its words and stills are ready.',
@@ -275,6 +314,9 @@ const getVideoTool: Tool = {
         ? 'Nothing is still processing.'
         : `${pending.length} comment${pending.length === 1 ? ' is' : 's are'} still processing${pending.length > MAX_PENDING_LISTED ? ` (the first ${MAX_PENDING_LISTED} are listed)` : ''}. wait_for_feedback returns them when they are ready.`,
       'Read the feedback with get_feedback (videoId, and version for an older one).',
+      ...(shared === null
+        ? ['Shared with: the list of who it is shared with cannot be read right now. Tell Tim.']
+        : sharedSection(video, shared.rows, shared.withdrawn, ctx.baseUrl)),
     ];
     return ok(
       textContent(lines.join('\n')),
@@ -282,11 +324,28 @@ const getVideoTool: Tool = {
         videoId: video.videoId,
         title: oneLine(video.title),
         reviewUrl: reviewUrlOf(video, ctx.baseUrl),
+        generalAccess: video.generalAccess ?? 'anyone',
         createdAt: video.createdAt,
         latestVersion: video.latestVersion,
         versions,
         reviewers,
         processing,
+        ...(shared === null
+          ? {}
+          : {
+              sharedWith: shared.rows.map(({ share, status }) => ({
+                name: oneLine(share.name),
+                team: share.memberId !== null,
+                memberId: share.memberId,
+                shareId: share.shareId,
+                status: statusWords(status),
+                state: status.state,
+                lastDoneVersion: status.lastDoneVersion,
+                notes: status.notes,
+                sharedAt: share.createdAt,
+                link: personalUrl(ctx.baseUrl, share),
+              })),
+            }),
       })
     );
   },
@@ -501,7 +560,9 @@ const getFeedbackTool: Tool = {
       lines.push('No comments to show.');
       if (model.sessions.length === 0) {
         lines.push(
-          `Review link (give it to Tim, not to reviewers): ${reviewUrlOf(video, ctx.baseUrl)}`
+          video.generalAccess === 'people'
+            ? "Only people it's shared with can open it: get_video lists them and their links."
+            : `Review link (give it to Tim, not to reviewers): ${reviewUrlOf(video, ctx.baseUrl)}`
         );
       } else if (since || reviewer) {
         lines.push('Try without "since" or "reviewer" to see every comment.');

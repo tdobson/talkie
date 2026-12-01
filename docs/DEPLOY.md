@@ -60,7 +60,7 @@ which needs Wasm SIMD. Headless Chromium and the dotLottie WASM do run on it (ch
   current              symlink to the live release (what the CLI tools on the host run)
   slot-3001, slot-3002 symlinks to the release each app slot runs (video-feedback@<port>)
   proxy/               the proxy's Caddyfile, admin socket and data
-  data/                DATA_DIR: inbox, videos, sessions, comments
+  data/                DATA_DIR: inbox, videos, sessions, comments, team.json
   env                  settings and secrets, mode 600
   ms-playwright/       chromium_headless_shell-<rev>, for Talkie stills
 ```
@@ -96,6 +96,7 @@ DATA_DIR=/srv/video-feedback/data
 GROQ_API_KEY=gsk_...
 CF_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com
 CF_ACCESS_AUD=<the application's AUD tag>
+CF_ACCESS_TEAM_AUD=<the team application's AUD tag>
 PUBLIC_BASE_URL=https://feedback.migratingdragons.com
 OTHER_BASE_URLS=https://video-feedback.tdobson.net
 ```
@@ -106,6 +107,7 @@ OTHER_BASE_URLS=https://video-feedback.tdobson.net
 | `GROQ_API_KEY`          | Groq key for Whisper transcription.                                        |
 | `CF_ACCESS_TEAM_DOMAIN` | Your Zero Trust team domain. Used to fetch the keys that sign Access JWTs. |
 | `CF_ACCESS_AUD`         | Audience tag of the Access application (section 5).                        |
+| `CF_ACCESS_TEAM_AUD`    | Optional. Audience tag of the team's own Access application, the one in front of `/me` (section 5). Without it `/me` recognises nobody; nothing else changes. |
 | `PUBLIC_BASE_URL`       | Public address, no trailing slash. Review links are built from it, and admin POSTs from any other origin are refused. |
 | `OTHER_BASE_URLS`       | Optional. Other addresses the same app answers on, separated by commas or spaces. Admin POSTs from these are accepted too; links still use `PUBLIC_BASE_URL`. |
 
@@ -119,10 +121,35 @@ Leave these out of the file:
 - `E2E_TEST_MODE`: Playwright only. It switches off the checks that stop the server starting
   with no admin auth.
 
-The server refuses to start in production if `GROQ_API_KEY`, `PUBLIC_BASE_URL` or either
-`CF_ACCESS_*` value is missing. The reason is in the journal.
+The server refuses to start in production if `GROQ_API_KEY`, `PUBLIC_BASE_URL`,
+`CF_ACCESS_TEAM_DOMAIN` or `CF_ACCESS_AUD` is missing. The reason is in the journal.
+`CF_ACCESS_TEAM_AUD` is not checked at start: leave it out and `/me` simply knows nobody.
 
 No quotes and no `export` in this file: systemd reads it as plain `KEY=value` lines.
+
+### The team: `team.json`
+
+Who the team is lives in `DATA_DIR/team.json`, never in the repo (the repo is public). It is
+read on every use, so an edit takes effect at once, with no restart.
+
+```json
+{
+  "members": [
+    { "id": "ada", "name": "Ada Example", "emails": ["ada@example.com", "ada@example.org"] },
+    { "id": "bob", "name": "Bob Sample", "emails": ["bob@example.com"] }
+  ]
+}
+```
+
+- `id`: short and lowercase (letters, digits, `.`, `_`, `-`). Agents and the share box use it.
+  Keep it once it is in use: shares remember the member by id.
+- `name`: shown on the share box, the board and the reviewer's welcome screen.
+- `emails`: every address they sign in to `/me` with, matched without case.
+
+A film can be shared with a member by id, email, full name or a first name nobody else on the
+team has. No file, or one that cannot be read, means an empty team (an unreadable file is
+logged). Write it like the env file: `install -m 600 /dev/null /srv/video-feedback/data/team.json`,
+then edit.
 
 ## 3. What the build is
 
@@ -160,14 +187,16 @@ and touches nothing else.
 systemctl is-active video-feedback@3001 video-feedback@3002                        # one is live
 systemctl status video-feedback-proxy 'video-feedback@*'
 journalctl -u video-feedback@3001 -u video-feedback@3002 -n 50
-curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/                  # 200
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/                  # 307, on to /me
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/favicon.svg       # 200
 curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/api/admin/videos  # 401
 ss -ltnp | grep -E ':300[012]'                                                    # 127.0.0.1 only
 ```
 
-The 401 is right: the request carries no Access JWT. ffmpeg, Chromium and the still and clip
-rendering are lowered per process by the app (`ionice -c2 -n7 nice -n19`), so the unit keeps
-`Nice=0`.
+The 401 is right: the request carries no Access JWT. The proxy checks each slot with
+`/favicon.svg`, not `/`, since `/` sends people on to `/me` (a 404 without a login). ffmpeg,
+Chromium and the still and clip rendering are lowered per process by the app
+(`ionice -c2 -n7 nice -n19`), so the unit keeps `Nice=0`.
 
 ## 5. Cloudflare Tunnel and Access
 
@@ -188,6 +217,14 @@ rule, DNS record and pair of Access paths below, in the same Access application.
    Do not cover `/r/*` or `/api/r/*`. Reviewers have no account.
 3. **Service token** for scripts, attached with a second policy whose action is `Service Auth`.
 4. Put the AUD tag and team domain in the env file and `sudo systemctl restart video-feedback`.
+5. **A second Access application, for the team's queues**, covering
+   `feedback.migratingdragons.com/me` (and the same path on the other hostname). Policy: `Allow`,
+   the team's emails, with the one-time email code as the login method. It is separate from the
+   admin application so the team can sign in to `/me` without reaching `/admin`. Put its AUD tag
+   in the env file as `CF_ACCESS_TEAM_AUD` and restart. The path covers `/me/*` too, which
+   matters: `/me/next` is where the Next button after a review goes, and it hands out the next
+   film's personal link only to the member signed in. Do not cover `/r/*`, `/api/r/*` or
+   `/api/upload/*` with it either: personal review links work with no login.
 
 Do the Access application before the ingress rule if you can. In the other order the admin pages
 are public for a moment, protected only by the app's own JWT check (which does hold: 401).

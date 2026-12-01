@@ -16,6 +16,7 @@ export interface PropSchema {
   maxLength?: number;
   pattern?: string;
   items?: PropSchema;
+  minItems?: number;
   maxItems?: number;
   default?: unknown;
 }
