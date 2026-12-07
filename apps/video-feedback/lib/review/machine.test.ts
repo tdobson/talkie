@@ -345,4 +345,54 @@ describe('review machine', () => {
       expect(reducer(listening, { type: 'commentResumed', commentId: 'c2' })).toBe(listening);
     });
   });
+  describe('a plain pause', () => {
+    const playing: ReviewState = {
+      ...initialState,
+      screen: 'player',
+      sessionId: 'sid',
+      version: 1,
+      playing: true,
+    };
+
+    it('stops playback without opening a comment', () => {
+      expect(reducer(playing, { type: 'plainPause' })).toMatchObject({
+        playing: false,
+        commentId: null,
+        held: 'plain',
+      });
+    });
+
+    it('turns a feedback pause into a plain one, keeping what was said', () => {
+      const listening = { ...playing, playing: false, commentId: 'c1' };
+      expect(reducer(listening, { type: 'commentEnded', reason: 'plain' })).toMatchObject({
+        playing: false,
+        commentId: null,
+        held: 'plain',
+      });
+    });
+
+    it('turns a comment that ended on its own into a plain pause', () => {
+      const held = { ...playing, playing: false, held: 'silence' as const };
+      expect(reducer(held, { type: 'plainPause' }).held).toBe('plain');
+    });
+
+    it('play carries on, and Talk about this bit starts a comment there', () => {
+      const plain = reducer(playing, { type: 'plainPause' });
+      expect(reducer(plain, { type: 'play' })).toMatchObject({ playing: true, held: null });
+      expect(reducer(plain, { type: 'commentResumed', commentId: 'c2' })).toMatchObject({
+        commentId: 'c2',
+        held: null,
+        playing: false,
+      });
+    });
+
+    it('does nothing during the practice, on the end screen, or when already plain', () => {
+      const coach = { ...playing, practice: 'coach' as const };
+      expect(reducer(coach, { type: 'plainPause' })).toBe(coach);
+      const end = { ...playing, screen: 'end' as const, playing: false };
+      expect(reducer(end, { type: 'plainPause' })).toBe(end);
+      const plain = reducer(playing, { type: 'plainPause' });
+      expect(reducer(plain, { type: 'plainPause' })).toBe(plain);
+    });
+  });
 });

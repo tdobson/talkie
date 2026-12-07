@@ -40,13 +40,17 @@ export interface ReviewState {
    * Paused, but no longer recording: the comment ended on its own, after a long quiet
    * (`silence`: talking again starts a new one), at the longest a comment may be (`cap`: only
    * Say more or play carries on), or because the tab lost focus (`focus`: coming back to it
-   * starts a new one). Null otherwise.
+   * starts a new one), or because the reviewer asked for a plain pause (`plain`: Play carries
+   * on, Talk about this bit starts a comment here). Null otherwise.
    */
   held: HeldReason | null;
 }
 
-/** Why a paused comment stopped recording on its own. */
-export type HeldReason = 'silence' | 'cap' | 'focus';
+/**
+ * Why the player is paused without recording: a comment stopped on its own, or the reviewer
+ * asked for a plain pause (P, or the small button at the top right).
+ */
+export type HeldReason = 'silence' | 'cap' | 'focus' | 'plain';
 
 export type ReviewAction =
   /** What this browser remembers from earlier reviews, of any film. */
@@ -70,6 +74,12 @@ export type ReviewAction =
   | { type: 'practiceFinished' }
   | { type: 'play' }
   | { type: 'pause'; commentId: string }
+  /**
+   * A plain pause: stop without giving feedback. From playing, no comment is opened. From a
+   * feedback pause the player closes the comment and sends `commentEnded` with `plain` instead.
+   * Paused and already not recording (a comment that ended on its own), it becomes a plain pause.
+   */
+  | { type: 'plainPause' }
   | { type: 'ended' }
   | { type: 'shareMore'; commentId: string }
   | { type: 'generalFinished' }
@@ -214,6 +224,14 @@ export function reducer(s: ReviewState, a: ReviewAction): ReviewState {
     case 'pause':
       if (s.screen !== 'player' || !s.playing || s.practice !== null) return s;
       return { ...s, playing: false, commentId: a.commentId };
+
+    case 'plainPause':
+      if (s.screen !== 'player' || s.practice !== null) return s;
+      if (s.playing) return { ...s, playing: false, commentId: null, zoom: null, held: 'plain' };
+      if (s.commentId === null && s.held !== null && s.held !== 'plain') {
+        return { ...s, held: 'plain' };
+      }
+      return s;
 
     case 'practicePause':
       if (s.screen !== 'player' || !s.playing || s.practice !== 'coach') return s;

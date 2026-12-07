@@ -82,6 +82,8 @@ it('summarises the funnel, errors and tool use', () => {
     { ev: 'comment_saved', ts: at(5), video_id: v, session_id: SID, pos: 30 },
     { ev: 'session_done', ts: at(9), video_id: v, session_id: SID },
     { ev: 'paused', ts: at(3), video_id: v, session_id: s2, pos: 41 },
+    { ev: 'plain_pause', ts: at(3), video_id: v, session_id: SID, pos: 12, from: 'playing' },
+    { ev: 'plain_pause', ts: at(4), video_id: v, session_id: SID, pos: 20, from: 'feedback' },
     {
       ev: 'mic_result',
       ts: at(1),
@@ -103,6 +105,7 @@ it('summarises the funnel, errors and tool use', () => {
       reachedPlayback: 1,
       commented: 1,
       done: 1,
+      plainPauses: { count: 2, sessions: 1 },
       medianMinutesToFirstComment: 4,
       stoppedAt: [41],
       lastWatched: at(2),

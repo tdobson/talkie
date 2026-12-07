@@ -42,6 +42,12 @@ export const BROWSER_EVENTS: Record<string, Record<string, FieldRule>> = {
   practice_done: {},
   playback_started: { pos },
   paused: { pos },
+  /** A pause with no feedback (P or the pause button at the top right), from playing or from a feedback pause. */
+  plain_pause: {
+    pos,
+    from: { kind: 'enum', values: ['playing', 'feedback'] },
+    via: { kind: 'enum', values: ['key', 'button'] },
+  },
   comment_recorded: {
     pos,
     duration_ms: ms,

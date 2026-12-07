@@ -128,6 +128,8 @@ export interface VideoSummary {
   reachedPlayback: number;
   commented: number;
   done: number;
+  /** Pauses with no feedback (P or the top right button), and how many sessions used one. */
+  plainPauses: { count: number; sessions: number };
   medianMinutesToFirstComment: number | null;
   /** Where in the film (seconds) sessions that never pressed Done were last seen. */
   stoppedAt: number[];
@@ -154,6 +156,8 @@ export function summarise(events: ActivityEvent[]): ActivitySummary {
     played: Set<string>;
     commented: Set<string>;
     done: Set<string>;
+    plain: number;
+    plainSessions: Set<string>;
     start: Map<string, number>;
     firstComment: Map<string, number>;
     lastPos: Map<string, number>;
@@ -170,6 +174,8 @@ export function summarise(events: ActivityEvent[]): ActivitySummary {
         played: new Set(),
         commented: new Set(),
         done: new Set(),
+        plain: 0,
+        plainSessions: new Set(),
         start: new Map(),
         firstComment: new Map(),
         lastPos: new Map(),
@@ -222,6 +228,10 @@ export function summarise(events: ActivityEvent[]): ActivitySummary {
       a.commented.add(sid);
       if (!a.firstComment.has(sid)) a.firstComment.set(sid, t);
     }
+    if (e.ev === 'plain_pause') {
+      a.plain += 1;
+      if (sid) a.plainSessions.add(sid);
+    }
     if ((e.ev === 'session_done' || e.ev === 'done_clicked') && sid) a.done.add(sid);
     if (sid && typeof e.pos === 'number') a.lastPos.set(sid, e.pos);
 
@@ -259,6 +269,7 @@ export function summarise(events: ActivityEvent[]): ActivitySummary {
       reachedPlayback: a.played.size,
       commented: a.commented.size,
       done: a.done.size,
+      plainPauses: { count: a.plain, sessions: a.plainSessions.size },
       medianMinutesToFirstComment: m === null ? null : Math.round(m * 10) / 10,
       stoppedAt: [...a.lastPos.entries()]
         .filter(([sid]) => !a.done.has(sid))

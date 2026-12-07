@@ -12,6 +12,11 @@ pause, they talk and point at the picture. The app records the voice and the poi
 it (Groq Whisper), draws stills of the moments with the pointer on them, and offers it all as an
 export: JSON for a model, Markdown and images for a person.
 
+A reviewer can also pause without giving feedback (P, or a small pause button at the top right
+of the picture), for example to answer the phone. That pause records nothing and makes no
+comment. Pressed during a feedback pause, it stops recording and keeps what was already said as
+one comment. The usage log counts these as `plain_pause` events.
+
 It takes two kinds of film:
 
 - **MP4**, H.264 video in `yuv420p`.
@@ -71,7 +76,7 @@ it, then `/mcp`, `video-feedback`, Reconnect. Never use Authenticate: there is n
 | `reprocess_comments` | Runs comments through transcription and stills again (by default, the ones that failed). |
 | `share_video` | Shares a video with people: team members (by id, name, first name or email) or anyone outside the team. Each gets a personal link. See "Share a film" below. |
 | `withdraw_share` | Stops one person's link working and takes the film out of their queue. |
-| `get_activity` | How the tool is used, from the usage log: per video, links opened, sessions started, how many reached playback, commented and pressed Done, where people stopped, minutes to the first comment, errors by kind and device; and which MCP tools agents call and how long they take. `mode: "summary"` (default) or `"events"` (newest first); filters `videoId`, `sessionId`, `ev`, `sinceHours` (default a week, at most 90 days), `limit`. Ids and numbers only. Says so plainly when usage is not recorded on the server. |
+| `get_activity` | How the tool is used, from the usage log: per video, links opened, sessions started, how many reached playback, commented and pressed Done, how many plain pauses (no feedback) they made, where people stopped, minutes to the first comment, errors by kind and device; and which MCP tools agents call and how long they take. `mode: "summary"` (default) or `"events"` (newest first); filters `videoId`, `sessionId`, `ev`, `sinceHours` (default a week, at most 90 days), `limit`. Ids and numbers only. Says so plainly when usage is not recorded on the server. |
 
 Two prompts come with it, as slash commands in Claude Code: `/mcp__video-feedback__act-on-feedback`
 (read all the feedback on a video and plan the changes) and `/mcp__video-feedback__put-film-up`.

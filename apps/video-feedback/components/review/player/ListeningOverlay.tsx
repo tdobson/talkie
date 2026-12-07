@@ -26,10 +26,13 @@ export function ListeningStatus({ stream, label }: { stream: MediaStream | null;
 export function ListeningOverlay({
   stream,
   touch = false,
+  onJustPause,
 }: {
   stream: MediaStream | null;
   /** A touch screen: how to point and zoom with fingers, and no keys to mention. */
   touch?: boolean;
+  /** Stop recording and stay paused: what was said so far is kept. */
+  onJustPause?: () => void;
 }) {
   return (
     <div className={classes.listening} role="status" aria-live="polite" data-testid={T.listening}>
@@ -38,6 +41,23 @@ export function ListeningOverlay({
       <div className={classes.tips}>
         {touch ? copy.player.listeningTipsTouch : copy.player.listeningTips}
       </div>
+      {onJustPause && (
+        <Button
+          mt="xs"
+          size={touch ? 'sm' : 'xs'}
+          variant="default"
+          className={classes.overlayButton}
+          // The box lets the pointer through to the picture; this button takes its own clicks.
+          data-no-capture="true"
+          onClick={(e) => {
+            e.stopPropagation();
+            onJustPause();
+          }}
+          data-testid={T.justPause}
+        >
+          {copy.player.justPause}
+        </Button>
+      )}
     </div>
   );
 }

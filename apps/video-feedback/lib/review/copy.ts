@@ -75,7 +75,8 @@ export const copy = {
     done: "I'm done",
     listening: 'Listening',
     listeningHelp: "Point and explain. Press play when you're done.",
-    listeningTips: 'Hold the mouse down to zoom in. Use ← → to step through frames.',
+    listeningTips:
+      'Hold the mouse down to zoom in. Use ← → to step through frames. P pauses without recording.',
     /** The same tips on a touch screen. */
     listeningTipsTouch: 'Touch the picture to point. Two fingers zoom in.',
     saving: 'Saving...',
@@ -96,6 +97,15 @@ export const copy = {
     heldFocusTitle: 'Stopped: this tab lost focus',
     heldFocusHelp: 'Come back to this tab to carry on talking, or press play.',
     sayMore: 'Say more',
+    /** The small button at the top right while playing, and its tooltip. */
+    plainPause: 'Pause without feedback',
+    plainPauseKeys: 'Pause without feedback (P)',
+    /** In the Listening box: stop recording and just stay paused. */
+    justPause: 'Just pause, stop recording',
+    heldPlainTitle: 'Paused, not recording',
+    heldPlainHelp: 'Press space to play, or Talk about this bit to give feedback here.',
+    heldPlainHelpTouch: 'Tap play to carry on, or Talk about this bit to give feedback here.',
+    talkHere: 'Talk about this bit',
     stopped: 'This comment is full, so we have stopped recording it.',
     stoppedHelp: 'Press play, then pause again to carry on.',
     fullscreen: 'Full screen',
@@ -111,7 +121,7 @@ export const copy = {
     banner: 'Practice clip, not your film: nothing you say here is saved.',
     introTitle: 'First, a quick practice',
     intro1:
-      'When you want to say something about the film, pause it and talk. Point at the picture as you go, with the mouse or your finger.',
+      'When you want to say something about the film, pause it and talk. Point at the picture as you go, with the mouse or your finger. To stop without giving feedback, say to answer the phone, use the small pause button at the top right, or press P.',
     intro2:
       "Let's try it once, on a short practice clip, not your film. Press Start practice, then pause whenever you like and say anything. Nothing here is saved, and as soon as you speak your film starts.",
     start: 'Start practice',

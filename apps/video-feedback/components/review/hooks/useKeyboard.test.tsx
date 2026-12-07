@@ -38,6 +38,18 @@ function setup(screenName: Screen, paused: boolean) {
   return { onToggle, onStep };
 }
 
+/** The player's P key: a plain pause. */
+function PlainHarness({ screen: at, onPlainPause }: { screen: Screen; onPlainPause: () => void }) {
+  useKeyboard({
+    screen: at,
+    paused: false,
+    onToggle: () => {},
+    onStep: () => {},
+    onPlainPause,
+  });
+  return <input data-testid="input" />;
+}
+
 /** fireEvent returns false when the handler called preventDefault. */
 const prevented = (delivered: boolean) => !delivered;
 
@@ -142,5 +154,28 @@ describe('useKeyboard', () => {
     render(<Stepper paused={false} onStep={() => {}} onFrameStep={onFrameStep} />);
     fireEvent.keyDown(document.body, { key: 'ArrowRight' });
     expect(onFrameStep).not.toHaveBeenCalled();
+  });
+
+  describe('P, the plain pause', () => {
+    it('calls the plain pause once per press, in either case', () => {
+      const onPlainPause = vi.fn();
+      render(<PlainHarness screen="player" onPlainPause={onPlainPause} />);
+      expect(prevented(fireEvent.keyDown(document.body, { key: 'p', code: 'KeyP' }))).toBe(true);
+      fireEvent.keyDown(document.body, { key: 'P', code: 'KeyP' });
+      fireEvent.keyDown(document.body, { key: 'p', code: 'KeyP', repeat: true });
+      expect(onPlainPause).toHaveBeenCalledTimes(2);
+    });
+
+    it('is ignored while typing, with a modifier, and away from the player screen', () => {
+      const onPlainPause = vi.fn();
+      const { rerender } = render(<PlainHarness screen="player" onPlainPause={onPlainPause} />);
+      fireEvent.keyDown(screen.getByTestId('input'), { key: 'p', code: 'KeyP' });
+      fireEvent.keyDown(document.body, { key: 'p', code: 'KeyP', ctrlKey: true });
+      rerender(<PlainHarness screen="end" onPlainPause={onPlainPause} />);
+      expect(fireEvent.keyDown(document.body, { key: 'p', code: 'KeyP' })).toBe(true);
+      rerender(<PlainHarness screen="general" onPlainPause={onPlainPause} />);
+      fireEvent.keyDown(document.body, { key: 'p', code: 'KeyP' });
+      expect(onPlainPause).not.toHaveBeenCalled();
+    });
   });
 });

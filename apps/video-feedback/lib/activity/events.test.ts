@@ -57,3 +57,12 @@ it('reads browser, version and OS from a user agent', () => {
   const edge = `${chrome} Edg/130.0.0.0`;
   expect(describeDevice(edge, false, false)).toMatchObject({ browser: 'edge', browser_major: 130 });
 });
+
+it('keeps a plain pause to its place, where it came from and how', () => {
+  expect(
+    cleanBrowserEvent({ ev: 'plain_pause', pos: 3, from: 'feedback', via: 'key', note: 'x' })
+  ).toEqual({ ev: 'plain_pause', pos: 3, from: 'feedback', via: 'key' });
+  expect(cleanBrowserEvent({ ev: 'plain_pause', from: 'somewhere', via: 'mouse' })).toEqual({
+    ev: 'plain_pause',
+  });
+});

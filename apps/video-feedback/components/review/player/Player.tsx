@@ -1,6 +1,7 @@
 'use client';
 
-import { Transition } from '@mantine/core';
+import { ActionIcon, Tooltip, Transition } from '@mantine/core';
+import { IconPlayerPause } from '@tabler/icons-react';
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { setActivityPosition, trackActivity } from '@/lib/activity/client';
 import { EventLog } from '@/lib/capture/eventLog';
@@ -681,10 +682,13 @@ export function Player({
     [seekTo]
   );
 
+  // The keyboard hook keeps its options in a ref, but plainPause is declared further down.
+  const plainPauseRef = useRef<(via: 'key' | 'button') => void>(() => {});
   useKeyboard({
     screen: state.screen,
     paused: !state.playing,
     onToggle: toggle,
+    onPlainPause: () => plainPauseRef.current('key'),
     onStep: step,
     onFrameStep: stepFrame,
   });
@@ -959,6 +963,43 @@ export function Player({
     playResumed();
     dispatch({ type: 'commentResumed', commentId: openComment('moment') });
   };
+  // A plain pause: stopped, with no feedback (P, or the small button at the top right). From
+  // playing it opens no comment at all. In a feedback pause it stops recording the way losing
+  // the tab's focus does, and keeps what was said. P again, Space or Play carries on watching.
+  const plainPause = (via: 'key' | 'button') => {
+    if (screenRef.current !== 'player' || practiceRef.current !== null || finishingRef.current) {
+      return;
+    }
+    const adapter = adapterRef.current;
+    const pos = adapter?.currentTime;
+    if (playingRef.current) {
+      playingRef.current = false;
+      adapter?.pause();
+      heldRef.current = 'plain';
+      playStopped();
+      dispatch({ type: 'plainPause' });
+      if (adapter) setCurrentTime(adapter.currentTime);
+      if (src === undefined) trackActivity('plain_pause', { pos, from: 'playing', via });
+      return;
+    }
+    if (heldRef.current === 'plain') {
+      play();
+      return;
+    }
+    if (openRef.current && heldRef.current === null) {
+      heldRef.current = 'plain';
+      playStopped();
+      void closeComment().catch(() => {});
+      dispatch({ type: 'commentEnded', reason: 'plain' });
+      if (src === undefined) trackActivity('plain_pause', { pos, from: 'feedback', via });
+      return;
+    }
+    if (heldRef.current !== null) {
+      // Already not recording (the comment ended on its own): now it stays that way.
+      heldRef.current = 'plain';
+      dispatch({ type: 'plainPause' });
+    }
+  };
   focusRef.current = {
     lost: () => {
       const screen = screenRef.current;
@@ -969,6 +1010,7 @@ export function Player({
       if (heldRef.current === 'focus') sayMore();
     },
   };
+  plainPauseRef.current = plainPause;
   const recording =
     state.commentId !== null &&
     ((state.screen === 'player' && !state.playing && state.practice === null) ||
@@ -1024,7 +1066,11 @@ export function Player({
             ) : state.micLost ? (
               <MicLost {...mic} />
             ) : (
-              <ListeningOverlay stream={stream} touch={isTouch()} />
+              <ListeningOverlay
+                stream={stream}
+                touch={isTouch()}
+                onJustPause={state.practice === null ? () => plainPause('button') : undefined}
+              />
             ))}
           {state.practice === 'intro' && state.screen === 'player' && (
             <PracticeIntro ready={duration > 0} onStart={() => play()} />
@@ -1035,7 +1081,12 @@ export function Player({
             <CommentLimiter key={state.commentId} stream={stream} onEnd={endOnItsOwn} />
           )}
           {state.held !== null && state.screen === 'player' && !state.playing && (
-            <CommentHeld reason={state.held} stream={stream} onSayMore={sayMore} />
+            <CommentHeld
+              reason={state.held}
+              stream={stream}
+              onSayMore={sayMore}
+              touch={isTouch()}
+            />
           )}
           {practising && (
             <PracticeOverlay
@@ -1043,6 +1094,27 @@ export function Player({
               gotThat={state.practice === 'gotThat'}
               onHeard={() => dispatch({ type: 'practiceHeard' })}
             />
+          )}
+          {state.screen === 'player' && state.playing && state.practice === null && !videoError && (
+            <Tooltip label={copy.player.plainPauseKeys} position="left" openDelay={300}>
+              <ActionIcon
+                className={classes.plainPause}
+                variant="filled"
+                color="dark"
+                size="lg"
+                radius="xl"
+                aria-label={copy.player.plainPause}
+                // Off the picture: this press is not a click that pauses for feedback.
+                data-no-capture="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  plainPause('button');
+                }}
+                data-testid={T.plainPause}
+              >
+                <IconPlayerPause size={18} />
+              </ActionIcon>
+            </Tooltip>
           )}
           <Transition mounted={idleHint} transition="fade" duration={400}>
             {(styles) => (

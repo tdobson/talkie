@@ -75,23 +75,31 @@ export function CommentLimiter({
  * Paused, but not recording: the comment ended on its own. After a quiet spell, talking again
  * starts a new comment here; after the longest a comment may be, only Say more does (so a
  * conversation in the room does not keep recording); after the tab lost focus, coming back to
- * it (handled by the player) or Say more does. Play carries on watching either way.
+ * it (handled by the player) or Say more does. A plain pause (P, or the small pause button) is
+ * the same stop asked for on purpose: only Talk about this bit starts a comment. Play carries
+ * on watching either way.
  */
 const HELD_COPY: Record<HeldReason, { title: string; help: string }> = {
   silence: { title: copy.player.heldSilenceTitle, help: copy.player.heldSilenceHelp },
   cap: { title: copy.player.heldCapTitle, help: copy.player.heldCapHelp },
   focus: { title: copy.player.heldFocusTitle, help: copy.player.heldFocusHelp },
+  plain: { title: copy.player.heldPlainTitle, help: copy.player.heldPlainHelp },
 };
 
 export function CommentHeld({
   reason,
   stream,
   onSayMore,
+  touch = false,
 }: {
   reason: HeldReason;
   stream: MediaStream | null;
   onSayMore: () => void;
+  /** A touch screen: no space bar to mention. */
+  touch?: boolean;
 }) {
+  const help =
+    reason === 'plain' && touch ? copy.player.heldPlainHelpTouch : HELD_COPY[reason].help;
   const gate = useRef(new SpeechGate(MIC_SPEECH_THRESHOLD, MIC_SPEECH_HOLD_MS));
   const done = useRef(false);
   useLevelTicks(reason === 'silence' ? stream : null, (level, now) => {
@@ -109,9 +117,10 @@ export function CommentHeld({
       data-interactive="true"
       data-no-capture="true"
       data-testid={T.commentHeld}
+      data-reason={reason}
     >
       <div className={classes.listeningLabel}>{HELD_COPY[reason].title}</div>
-      <div className={classes.help}>{HELD_COPY[reason].help}</div>
+      <div className={classes.help}>{help}</div>
       <Button
         mt="xs"
         size="xs"
@@ -126,7 +135,7 @@ export function CommentHeld({
         }}
         data-testid={T.sayMore}
       >
-        {copy.player.sayMore}
+        {reason === 'plain' ? copy.player.talkHere : copy.player.sayMore}
       </Button>
     </div>
   );

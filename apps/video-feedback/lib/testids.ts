@@ -22,6 +22,8 @@ export const T = {
   commentLimitWarning: 'comment-limit-warning',
   commentHeld: 'comment-held',
   sayMore: 'say-more',
+  plainPause: 'plain-pause',
+  justPause: 'just-pause',
   practiceIntro: 'practice-intro',
   practiceStart: 'practice-start',
   practiceBanner: 'practice-banner',

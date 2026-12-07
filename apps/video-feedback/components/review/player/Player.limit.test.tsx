@@ -291,3 +291,121 @@ describe.each(['mp4', 'talkie'] as const)('the tab losing focus (%s)', (kind) =>
     expect(FakeMediaRecorder.instances).toHaveLength(1);
   });
 });
+
+const pressP = () => fireEvent.keyDown(document.body, { key: 'p', code: 'KeyP' });
+
+describe.each(['mp4', 'talkie'] as const)('a plain pause (%s)', (kind) => {
+  afterEach(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  });
+
+  it('P from playing stops with the stopped sound and opens no comment; P again plays', async () => {
+    const { uploader } = await setup(kind);
+    playPause(); // play
+    await advance(500);
+    expect(screen.getByTestId(T.plainPause)).toBeInTheDocument();
+    pressP();
+    await settle();
+    expect(isPlaying()).toBe(false);
+    expect(screen.queryByTestId(T.listening)).toBeNull();
+    expect(screen.queryByTestId(T.plainPause)).toBeNull();
+    const held = screen.getByTestId(T.commentHeld);
+    expect(held).toHaveTextContent(copy.player.heldPlainTitle);
+    expect(held).toHaveTextContent(copy.player.heldPlainHelp);
+    expect(screen.getByTestId('held')).toHaveTextContent('plain');
+    expect(cues.playStopped).toHaveBeenCalledTimes(1);
+    expect(FakeMediaRecorder.instances).toHaveLength(0);
+    expect(uploader.enqueue).not.toHaveBeenCalled();
+    expect(uploader.complete).not.toHaveBeenCalled();
+
+    // Talking in the room, or the tab losing focus and coming back: still nothing recorded.
+    act(() => mic.set(0.5));
+    await advance(2000);
+    leaveTab();
+    returnToTab();
+    await settle();
+    expect(FakeMediaRecorder.instances).toHaveLength(0);
+
+    pressP();
+    await settle();
+    expect(isPlaying()).toBe(true);
+    expect(screen.getByTestId('held')).toHaveTextContent('none');
+    expect(uploader.complete).not.toHaveBeenCalled();
+  });
+
+  it('the top right button pauses the same way, and space plays on', async () => {
+    const { uploader } = await setup(kind);
+    playPause();
+    await advance(500);
+    fireEvent.click(screen.getByTestId(T.plainPause));
+    await settle();
+    expect(isPlaying()).toBe(false);
+    expect(screen.getByTestId('held')).toHaveTextContent('plain');
+    expect(FakeMediaRecorder.instances).toHaveLength(0);
+    fireEvent.keyDown(document.body, { key: ' ', code: 'Space' });
+    await settle();
+    expect(isPlaying()).toBe(true);
+    expect(uploader.complete).not.toHaveBeenCalled();
+  });
+
+  it('Talk about this bit starts a comment there, with the rising sound', async () => {
+    await setup(kind);
+    playPause();
+    await advance(500);
+    pressP();
+    await settle();
+    fireEvent.click(screen.getByTestId(T.sayMore));
+    expect(screen.getByTestId(T.listening)).toBeInTheDocument();
+    expect(FakeMediaRecorder.instances).toHaveLength(1);
+    expect(cues.playResumed).toHaveBeenCalledTimes(1);
+  });
+
+  it('in a feedback pause, Just pause keeps what was said as one comment and stops the mic', async () => {
+    const { uploader } = await setup(kind);
+    playPause();
+    await advance(500);
+    playPause(); // a feedback pause
+    act(() => mic.set(0.5));
+    await advance(2000);
+    fireEvent.click(screen.getByTestId(T.justPause));
+    await settle();
+    expect(screen.queryByTestId(T.listening)).toBeNull();
+    expect(screen.getByTestId('held')).toHaveTextContent('plain');
+    expect(FakeMediaRecorder.instances).toHaveLength(1);
+    expect(FakeMediaRecorder.instances[0].state).toBe('inactive');
+    expect(uploader.complete).toHaveBeenCalledTimes(1);
+    expect(cues.playStopped).toHaveBeenCalledTimes(1);
+
+    // Nothing more is recorded or closed after that, and play carries on.
+    await advance(COMMENT_SILENCE_END_MS + 1000);
+    playPause();
+    await settle();
+    expect(isPlaying()).toBe(true);
+    expect(uploader.complete).toHaveBeenCalledTimes(1);
+    expect(FakeMediaRecorder.instances).toHaveLength(1);
+  });
+
+  it('P in a feedback pause does the same', async () => {
+    const { uploader } = await setup(kind);
+    playPause();
+    await advance(500);
+    playPause();
+    pressP();
+    await settle();
+    expect(screen.getByTestId('held')).toHaveTextContent('plain');
+    expect(uploader.complete).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a plain pause during the practice', () => {
+  it('P is ignored and there is no top right button', async () => {
+    await setup('mp4', { ...practiceState, practice: 'coach' });
+    playPause();
+    await advance(500);
+    expect(screen.queryByTestId(T.plainPause)).toBeNull();
+    pressP();
+    await settle();
+    expect(isPlaying()).toBe(true);
+    expect(cues.playStopped).not.toHaveBeenCalled();
+  });
+});

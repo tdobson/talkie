@@ -10,6 +10,8 @@ export interface KeyboardOptions {
   /** Seconds per frame of the video. Not needed when `onFrameStep` is given. */
   frameDuration?: number;
   onToggle: () => void;
+  /** P: a plain pause, or play again from one. Only on the player screen. */
+  onPlainPause?: () => void;
   /** Seconds to move by: one frame, or one second with Shift. Negative is backwards. */
   onStep: (delta: number) => void;
   /**
@@ -30,11 +32,13 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 const isSpace = (e: KeyboardEvent) => e.key === ' ' || e.code === 'Space';
+const isP = (e: KeyboardEvent) => e.key === 'p' || e.key === 'P';
 
 /**
  * Page-level keys for the player. Space toggles play and pause; the arrows step one frame
  * (one second with Shift) while paused and do nothing during playback. During a general
- * comment space and the arrows do nothing at all. Keys typed into a text field are left alone.
+ * comment space and the arrows do nothing at all. P is a plain pause (no feedback), and plays
+ * again from one; it only works on the player screen. Keys typed into a text field are left alone.
  *
  * Listens in the capture phase and stops the keys it owns from going further, so a focused
  * button is not also pressed by space and a focused scroll bar is not also moved by an arrow.
@@ -60,6 +64,12 @@ export function useKeyboard(options: KeyboardOptions): void {
       if (isSpace(e)) {
         claim(e);
         if (o.screen !== 'general' && !e.repeat) o.onToggle();
+        return;
+      }
+      if (isP(e) && o.onPlainPause) {
+        if (o.screen !== 'player') return;
+        claim(e);
+        if (!e.repeat) o.onPlainPause();
         return;
       }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {

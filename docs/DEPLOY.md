@@ -140,7 +140,7 @@ processing worker sends its own events the same way. Agents read it back with th
 MCP tool, which queries the same `LOKI_URL`.
 
 Recorded: the reviewer's way through a link (page shown, welcome, mic check result, practice,
-playback started, pauses and comments with their place in the film and length, playback errors,
+playback started, pauses (with or without feedback) and comments with their place in the film and length, playback errors,
 the last position when the tab is hidden or closed, Done, Next), sessions started and finished,
 comments saved and processed (outcome, failed step, duration), MCP tool calls (tool, duration,
 ok or error kind, and only the video, session and comment ids among the arguments), shares

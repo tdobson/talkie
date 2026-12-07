@@ -80,6 +80,33 @@
   cursor: default;
 }
 
+/* A button inside a box that otherwise lets the pointer through. */
+.overlayButton {
+  pointer-events: auto;
+}
+
+/*
+ * Pause without feedback, at the top right of the picture while playing. Faint until the mouse
+ * comes near, so it does not compete with the film; on a touch screen it is bigger and plainer.
+ */
+.plainPause {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 3;
+  opacity: 0.45;
+  transition: opacity 150ms ease;
+}
+
+.stage:hover .plainPause {
+  opacity: 0.75;
+}
+
+.plainPause:hover,
+.plainPause:focus-visible {
+  opacity: 1;
+}
+
 .listeningRow {
   display: flex;
   align-items: center;
@@ -461,6 +488,14 @@
   /* Big enough for a thumb. */
   .footRow :is(button, a) {
     min-height: 2.75rem;
+  }
+
+  .plainPause {
+    width: 3rem;
+    height: 3rem;
+    min-width: 3rem;
+    min-height: 3rem;
+    opacity: 0.85;
   }
 }
 

@@ -21,7 +21,7 @@ export const getActivity: Tool = {
   name: 'get_activity',
   title: 'Usage activity',
   description:
-    'How the review tool is used: who opened a link and how far they got (page shown, mic check, practice, playback, pauses, comments, Done, Next), where they stopped, errors by kind and device, and which MCP tools agents call and how long they take. Ids and numbers only: no names or comment text. mode "summary" (default) gives a funnel per video; mode "events" gives the raw events, newest first.',
+    'How the review tool is used: who opened a link and how far they got (page shown, mic check, practice, playback, pauses, plain pauses with no feedback, comments, Done, Next), where they stopped, errors by kind and device, and which MCP tools agents call and how long they take. Ids and numbers only: no names or comment text. mode "summary" (default) gives a funnel per video; mode "events" gives the raw events, newest first.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -34,7 +34,7 @@ export const getActivity: Tool = {
       ev: {
         type: 'string',
         description:
-          'Only this event, for example page_shown, session_started, paused, comment_saved, session_done, playback_error, mic_result, comment_processed, mcp_call.',
+          'Only this event, for example page_shown, session_started, paused, plain_pause, comment_saved, session_done, playback_error, mic_result, comment_processed, mcp_call.',
         maxLength: 40,
       },
       sinceHours: {
